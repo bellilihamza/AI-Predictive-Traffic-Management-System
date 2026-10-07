@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Environment / secrets
+.env
+
+# Per-run experiment outputs (large: tripinfo, timeseries). Comparison summaries are kept.
+experiments/*/EXP-*/
+
+# SUMO GUI settings / logs
+*.log
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

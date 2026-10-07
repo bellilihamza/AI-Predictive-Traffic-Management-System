@@ -1,0 +1,46 @@
+import pytest
+
+from src.config import DEFAULT_CONFIG_PATH, load_config, load_scenarios
+from src.errors import ConfigurationError
+
+
+def test_default_config_loads():
+    cfg = load_config(env={})
+    assert cfg.signal.min_green == 10
+    assert cfg.signal.max_green == 60
+    assert cfg.signal.yellow == 3
+    assert cfg.signal.all_red == 1
+    assert cfg.intersection.approaches["north"] == "N_in"
+    assert cfg.paths.network.is_file()
+
+
+def test_env_overrides():
+    cfg = load_config(env={"MIN_GREEN": "12", "MAX_GREEN": "45", "YELLOW_TIME": "4"})
+    assert (cfg.signal.min_green, cfg.signal.max_green, cfg.signal.yellow) == (12, 45, 4)
+
+
+def test_invalid_env_value():
+    with pytest.raises(ConfigurationError):
+        load_config(env={"MIN_GREEN": "ten"})
+
+
+def test_missing_file(tmp_path):
+    with pytest.raises(ConfigurationError):
+        load_config(tmp_path / "missing.yaml", env={})
+
+
+def test_unknown_key(tmp_path):
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(DEFAULT_CONFIG_PATH.read_text() + "\n" + "signal:\n  min_green: 10\n  bogus: 1\n")
+    with pytest.raises(ConfigurationError):
+        load_config(bad, env={})
+
+
+def test_config_is_json_serialisable():
+    import json
+    json.dumps(load_config(env={}).to_dict())
+
+
+def test_scenarios_cover_spec():
+    names = set(load_scenarios()["scenarios"])
+    assert {"normal", "morning_peak", "evening_peak", "weekend", "abnormal", "asymmetric"} <= names

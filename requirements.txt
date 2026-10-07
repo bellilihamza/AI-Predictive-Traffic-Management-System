@@ -1,0 +1,8 @@
+# Runtime dependencies (milestone 1). SUMO itself is installed separately:
+#   Windows: official installer from https://sumo.dlr.de/docs/Downloads.php (sets SUMO_HOME)
+#   Linux/CI: `pip install eclipse-sumo` (see requirements-dev.txt)
+traci>=1.20
+sumolib>=1.20
+numpy>=1.26
+pandas>=2.1
+PyYAML>=6.0

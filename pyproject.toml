@@ -1,0 +1,12 @@
+[project]
+name = "predictive-traffic-ai"
+version = "0.1.0"
+description = "AI Predictive Traffic Management System (SUMO + TraCI)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "sumo: requires a SUMO installation (auto-skipped when SUMO is missing)",
+]
+addopts = "-ra"

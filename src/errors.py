@@ -1,0 +1,28 @@
+"""Project-wide exception hierarchy.
+
+Errors are raised explicitly and never silently swallowed (spec section 74).
+"""
+
+
+class TrafficSystemError(Exception):
+    """Base class for all project errors."""
+
+
+class ConfigurationError(TrafficSystemError):
+    """A configuration file or value is missing or invalid."""
+
+
+class SumoNotFoundError(TrafficSystemError):
+    """The SUMO binaries could not be located."""
+
+
+class SumoConnectionError(TrafficSystemError):
+    """TraCI could not connect to SUMO, or the SUMO process died."""
+
+
+class InvalidTrafficStateError(TrafficSystemError, ValueError):
+    """A TrafficState contains impossible values."""
+
+
+class InvalidSignalTransitionError(TrafficSystemError):
+    """A signal change would violate the GREEN -> YELLOW -> ALL_RED -> GREEN sequence."""

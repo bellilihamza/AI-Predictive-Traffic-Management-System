@@ -1,0 +1,184 @@
+"""Configuration loading.
+
+Values come from ``configs/default.yaml`` (or a file passed explicitly) and can
+be overridden by environment variables, so no timing or weight is hard-coded
+elsewhere in the project (spec rule 8).
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Mapping
+
+import yaml
+
+from src.errors import ConfigurationError
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_CONFIG_PATH = PROJECT_ROOT / "configs" / "default.yaml"
+SCENARIOS_CONFIG_PATH = PROJECT_ROOT / "configs" / "scenarios.yaml"
+
+
+@dataclass(frozen=True)
+class SumoConfig:
+    home: str = ""
+    step_length: float = 1.0
+    port: int | None = None
+    extra_args: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class PathsConfig:
+    network: Path = PROJECT_ROOT / "sumo/networks/intersection.net.xml"
+    scenarios_dir: Path = PROJECT_ROOT / "sumo/scenarios"
+    experiments_dir: Path = PROJECT_ROOT / "experiments"
+
+
+@dataclass(frozen=True)
+class IntersectionConfig:
+    id: str = "I01"
+    tls_id: str = "C"
+    approaches: Mapping[str, str] = field(
+        default_factory=lambda: {"north": "N_in", "south": "S_in", "east": "E_in", "west": "W_in"}
+    )
+    vehicle_spacing_m: float = 7.5
+    stopped_speed_threshold_ms: float = 0.1
+
+
+@dataclass(frozen=True)
+class SignalConfig:
+    min_green: float = 10.0
+    max_green: float = 60.0
+    yellow: float = 3.0
+    all_red: float = 1.0
+    initial_phase: str = "NS_GREEN"
+
+    def __post_init__(self) -> None:
+        if self.min_green <= 0 or self.yellow <= 0 or self.all_red < 0:
+            raise ConfigurationError("min_green and yellow must be > 0 and all_red >= 0")
+        if self.max_green < self.min_green:
+            raise ConfigurationError(
+                f"max_green ({self.max_green}) must be >= min_green ({self.min_green})"
+            )
+
+
+@dataclass(frozen=True)
+class FixedControllerConfig:
+    ns_green: float = 30.0
+    ew_green: float = 30.0
+
+
+@dataclass(frozen=True)
+class AdaptiveControllerConfig:
+    queue_weight: float = 1.0
+    wait_weight: float = 0.1
+    density_weight: float = 5.0
+    hysteresis: float = 1.3
+    max_red_wait: float = 90.0
+
+
+@dataclass(frozen=True)
+class ControllersConfig:
+    fixed: FixedControllerConfig = field(default_factory=FixedControllerConfig)
+    adaptive: AdaptiveControllerConfig = field(default_factory=AdaptiveControllerConfig)
+
+
+@dataclass(frozen=True)
+class AppConfig:
+    sumo: SumoConfig = field(default_factory=SumoConfig)
+    paths: PathsConfig = field(default_factory=PathsConfig)
+    intersection: IntersectionConfig = field(default_factory=IntersectionConfig)
+    signal: SignalConfig = field(default_factory=SignalConfig)
+    controllers: ControllersConfig = field(default_factory=ControllersConfig)
+    log_level: str = "INFO"
+
+    def to_dict(self) -> dict[str, Any]:
+        """JSON-serialisable view, used to record experiment parameters."""
+        return _jsonable(asdict(self))
+
+
+# Environment variable -> (section, key, type)
+ENV_OVERRIDES: dict[str, tuple[str, str, type]] = {
+    "SUMO_HOME": ("sumo", "home", str),
+    "SUMO_STEP_LENGTH": ("sumo", "step_length", float),
+    "MIN_GREEN": ("signal", "min_green", float),
+    "MAX_GREEN": ("signal", "max_green", float),
+    "YELLOW_TIME": ("signal", "yellow", float),
+    "ALL_RED_TIME": ("signal", "all_red", float),
+    "LOG_LEVEL": ("logging", "level", str),
+}
+
+
+def load_config(path: str | Path | None = None, env: Mapping[str, str] | None = None) -> AppConfig:
+    """Load configuration from YAML and apply environment overrides."""
+    env = os.environ if env is None else env
+    config_path = Path(path) if path else DEFAULT_CONFIG_PATH
+    if not config_path.is_file():
+        raise ConfigurationError(f"Configuration file not found: {config_path}")
+    try:
+        raw: dict[str, Any] = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as exc:
+        raise ConfigurationError(f"Invalid YAML in {config_path}: {exc}") from exc
+
+    for var, (section, key, cast) in ENV_OVERRIDES.items():
+        value = env.get(var)
+        if value not in (None, ""):
+            try:
+                raw.setdefault(section, {})[key] = cast(value)
+            except ValueError as exc:
+                raise ConfigurationError(f"Invalid value for {var}: {value!r}") from exc
+
+    try:
+        sumo_raw = raw.get("sumo", {}) or {}
+        controllers_raw = raw.get("controllers", {}) or {}
+        return AppConfig(
+            sumo=SumoConfig(
+                home=sumo_raw.get("home") or "",
+                step_length=float(sumo_raw.get("step_length", 1.0)),
+                port=sumo_raw.get("port"),
+                extra_args=tuple(sumo_raw.get("extra_args") or ()),
+            ),
+            paths=PathsConfig(
+                **{k: _resolve(v) for k, v in (raw.get("paths") or {}).items()}
+            ),
+            intersection=IntersectionConfig(**(raw.get("intersection") or {})),
+            signal=SignalConfig(**(raw.get("signal") or {})),
+            controllers=ControllersConfig(
+                fixed=FixedControllerConfig(**(controllers_raw.get("fixed") or {})),
+                adaptive=AdaptiveControllerConfig(**(controllers_raw.get("adaptive") or {})),
+            ),
+            log_level=(raw.get("logging") or {}).get("level", "INFO"),
+        )
+    except TypeError as exc:
+        raise ConfigurationError(f"Unknown or missing configuration key in {config_path}: {exc}") from exc
+
+
+def load_scenarios(path: str | Path | None = None) -> dict[str, Any]:
+    """Load the scenario demand definitions."""
+    scenario_path = Path(path) if path else SCENARIOS_CONFIG_PATH
+    if not scenario_path.is_file():
+        raise ConfigurationError(f"Scenario file not found: {scenario_path}")
+    data = yaml.safe_load(scenario_path.read_text(encoding="utf-8")) or {}
+    if "scenarios" not in data:
+        raise ConfigurationError(f"{scenario_path} has no 'scenarios' section")
+    return data
+
+
+def _resolve(value: str | Path) -> Path:
+    p = Path(value)
+    return p if p.is_absolute() else PROJECT_ROOT / p
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, Path):
+        try:
+            return value.relative_to(PROJECT_ROOT).as_posix()
+        except ValueError:
+            return str(value)
+    return value

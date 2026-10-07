@@ -1,0 +1,54 @@
+# Default configuration for the AI Predictive Traffic Management System.
+# Every value here can be overridden by environment variables (see .env.example)
+# or by passing a different YAML file to the CLI (--config).
+
+sumo:
+  # Leave empty to auto-detect (SUMO_HOME env var -> PATH -> `eclipse-sumo` pip package).
+  home: ""
+  step_length: 1.0          # seconds per simulation step
+  port: null                # null = let TraCI pick a free port
+  extra_args: []            # appended verbatim to the sumo command line
+
+paths:
+  network: sumo/networks/intersection.net.xml
+  scenarios_dir: sumo/scenarios
+  experiments_dir: experiments
+
+intersection:
+  id: I01
+  tls_id: C                 # traffic-light ID in the SUMO network
+  # Direction = where vehicles come FROM. "north" means vehicles approaching
+  # the junction from the north arm (driving southbound).
+  approaches:
+    north: N_in
+    south: S_in
+    east: E_in
+    west: W_in
+  vehicle_spacing_m: 7.5    # average vehicle length + min gap, used for density
+  stopped_speed_threshold_ms: 0.1
+
+signal:
+  min_green: 10             # seconds
+  max_green: 60             # seconds
+  yellow: 3                 # seconds
+  all_red: 1                # seconds
+  initial_phase: NS_GREEN
+
+controllers:
+  fixed:
+    ns_green: 30
+    ew_green: 30
+  adaptive:
+    # Pressure of a phase group = sum over its approaches of
+    #   queue_weight * queue_length + wait_weight * waiting_time + density_weight * density
+    queue_weight: 1.0
+    wait_weight: 0.1
+    density_weight: 5.0
+    # Switch only if competing pressure > served pressure * hysteresis.
+    hysteresis: 1.3
+    # Fairness: force a switch (after min green) when the competing group has
+    # been red for longer than this, as long as it has any demand.
+    max_red_wait: 90
+
+logging:
+  level: INFO

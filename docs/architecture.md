@@ -1,0 +1,118 @@
+# Architecture (milestone 1)
+
+## Closed loop
+
+```text
+SUMO (sumo / sumo-gui)
+   │  TraCI
+   ▼
+TraciAdapter.get_traffic_state()        src/simulation/traci_adapter.py
+   │  TrafficState                       src/traffic/state.py
+   ▼
+TrafficController.decide(state)         src/control/{fixed,adaptive}.py
+   │  ControlDecision (KEEP / SWITCH + reason)
+   ▼
+SafetyLayer.update(now, decision)       src/control/safety.py
+   │  SignalPhase (validated)
+   ▼
+TraciAdapter.apply_signal(phase)
+   │  setRedYellowGreenState
+   ▼
+SUMO ──► tripinfo.xml ──► evaluation    src/evaluation/metrics.py
+```
+
+`src/simulation/scenario_runner.py` runs this loop once per simulated second.
+
+## Module responsibilities
+
+| Module | Responsibility | May import SUMO? |
+|---|---|---|
+| `src/traffic/state.py` | `TrafficState`, `IntersectionState`, `DirectionState`, `SignalPhase`, `PhaseGroup`. Validates values. | no |
+| `src/traffic/features.py` | Pure feature maths (capacity, density, stopped count, throughput). | no |
+| `src/traffic/metrics.py` | Per-step collector of queue/wait statistics from `TrafficState`. | no |
+| `src/control/base.py` | `TrafficController` interface, `ControlDecision`. | no |
+| `src/control/safety.py` | Signal state machine: GREEN → YELLOW → ALL_RED → GREEN, min/max green. | no |
+| `src/control/fixed.py` | Fixed-time baseline. | no |
+| `src/control/adaptive.py` | Reactive controller using current queue / waiting time / density, with fairness guard. | no |
+| `src/simulation/sumo_client.py` | Locate SUMO, start/close the process, TraCI connection errors. | **yes** |
+| `src/simulation/traci_adapter.py` | SUMO → `TrafficState`; `SignalPhase` → SUMO. No control logic. | **yes** |
+| `src/simulation/signal_states.py` | Builds red/yellow/green strings from the traffic light's controlled links. | no |
+| `src/simulation/scenario_runner.py` | Experiment orchestration and output files. | via adapter |
+| `src/evaluation/` | Tripinfo parsing, run metrics, fairness, comparison tables. | no |
+
+Controllers never see SUMO or YOLO objects, only `TrafficState` (spec rule 5),
+so the same controllers will later run on camera-derived states.
+
+## TrafficState
+
+Directions are **approaches**: `north` = vehicles coming *from* the north arm.
+Per direction:
+
+| Field | Unit | Definition (SUMO source) |
+|---|---|---|
+| `vehicle_count` | veh | vehicles on the approach's lanes |
+| `queue_length` | veh | halted vehicles (speed < 0.1 m/s) on the approach |
+| `density` | 0–1 | `vehicle_count / (lane length × lanes / 7.5 m)` |
+| `average_speed` | km/h | mean speed of vehicles on the approach (0 when empty) |
+| `waiting_time` | s | mean accumulated waiting time of vehicles on the approach (SUMO `--waiting-time-memory`, default 100 s) |
+| `stopped_vehicles` | veh | vehicles below the stopped-speed threshold |
+| `throughput` | veh | vehicles that left the approach since the previous observation |
+| `time_since_green` | s | time since the approach last had green (0 while green) |
+
+## Signal phases and safety
+
+Two phase groups: NS (north + south) and EW (east + west). Left turns are
+permissive (`g`, they yield to opposing straight traffic). The SUMO state strings
+are derived at start-up from `trafficlight.getControlledLinks`, so no link index
+is hard-coded.
+
+The `SafetyLayer` is the only component that changes the signal:
+
+* GREEN can only become the same group's YELLOW.
+* YELLOW lasts `yellow` seconds, then ALL_RED for `all_red` seconds, then the other group's GREEN.
+* A SWITCH request before `min_green` is deferred; at `max_green` a switch is forced.
+* Requests during YELLOW / ALL_RED are ignored.
+
+`validate_sequence()` checks a recorded phase log; the end-to-end tests use it on
+every run's `signal_actions.csv`.
+
+## Controllers
+
+**FixedTimeController** — NS 30 s / EW 30 s (configurable, clamped to [min, max] green).
+Cycle: 30 + 3 + 1 + 30 + 3 + 1 = 68 s.
+
+**AdaptiveController** — current state only (no prediction). Pressure of a group:
+
+```text
+pressure = Σ_approaches ( queue_weight·queue + wait_weight·waiting_time + density_weight·density )
+```
+
+After `min_green`, the controller requests a switch when, in this order:
+
+1. the waiting group has no vehicles → keep green (`no_competing_demand`);
+2. a waiting approach has been red for ≥ `max_red_wait` s → switch (`fairness_max_red_wait`);
+3. waiting pressure > served pressure × `hysteresis` → switch (`pressure`).
+
+`max_green` is enforced by the safety layer regardless. Every decision carries a
+`reason` dict (pressures, queues, waits, rule), stored in `signal_actions.csv`
+for explainability.
+
+## Configuration
+
+All parameters are in `configs/default.yaml` (timings, weights, approach-edge
+mapping, paths) and `configs/scenarios.yaml` (demand). Environment variables
+`SUMO_HOME`, `MIN_GREEN`, `MAX_GREEN`, `YELLOW_TIME`, `ALL_RED_TIME`, `LOG_LEVEL`
+override the YAML.
+
+## Errors
+
+`src/errors.py` defines `SumoNotFoundError`, `SumoConnectionError`,
+`InvalidTrafficStateError`, `InvalidSignalTransitionError`, `ConfigurationError`.
+They are raised, never swallowed.
+
+## Not in this milestone
+
+Historical database, prediction models, predictive controller, RL, YOLO /
+tracking, backend API, dashboard and multi-intersection networks are later
+milestones (see `PROJECT_SPEC.md` §88–92). The controller interface already
+takes an optional `prediction` argument for the predictive controller.

@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8.0
+# Bundles the SUMO binaries (sumo, sumo-gui, netconvert). Optional on Windows if SUMO is installed.
+eclipse-sumo>=1.20
