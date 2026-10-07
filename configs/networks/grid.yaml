@@ -40,3 +40,32 @@ entries:
   eD: {junction: D, direction: east,  in_edge: eD_D, out_edge: D_eD}
   sD: {junction: D, direction: south, in_edge: sD_D, out_edge: D_sD}
 link_length_m: 300
+
+# ---------------------------------------------------------------- demand
+# SYNTHETIC. Each entry uses the calendar profile of the side it enters from
+# (configs/demand_profiles.yaml), multiplied by its factor. Destinations: the
+# exit straight across ("through" corridor) gets `through_share`; the rest is
+# split evenly over the other exits (never back to the own arm). SUMO routes
+# each origin-destination pair on its shortest path.
+demand:
+  profile_side: {nA: north, nB: north, sC: south, sD: south, eB: east, eD: east, wA: west, wC: west}
+  factor: {nA: 0.9, wA: 0.75, nB: 0.55, eB: 0.8, wC: 0.6, sC: 0.5, eD: 0.6, sD: 0.45}
+  through: {nA: sC, sC: nA, nB: sD, sD: nB, wA: eB, eB: wA, wC: eD, eD: wC}
+  through_share: 0.5
+
+# Stationary test scenarios (veh/h per entry), like configs/scenarios.yaml for the single intersection.
+scenarios:
+  grid_normal:
+    description: Balanced moderate demand on all eight entries.
+    windows:
+      - {begin: 0, end: 3600, nA: 300, wA: 300, nB: 300, eB: 300, wC: 300, sC: 300, eD: 300, sD: 300}
+  grid_peak:
+    description: Morning peak on the north-south corridor through A and C.
+    windows:
+      - {begin: 0, end: 3600, nA: 750, wA: 400, nB: 350, eB: 450, wC: 300, sC: 250, eD: 300, sD: 200}
+  grid_corridor_surge:
+    description: Sudden surge entering at nA (A, then C downstream) for 15 minutes.
+    windows:
+      - {begin: 0, end: 1200, nA: 300, wA: 300, nB: 300, eB: 300, wC: 300, sC: 300, eD: 300, sD: 300}
+      - {begin: 1200, end: 2100, nA: 1100, wA: 300, nB: 300, eB: 300, wC: 300, sC: 300, eD: 300, sD: 300}
+      - {begin: 2100, end: 3600, nA: 300, wA: 300, nB: 300, eB: 300, wC: 300, sC: 300, eD: 300, sD: 300}

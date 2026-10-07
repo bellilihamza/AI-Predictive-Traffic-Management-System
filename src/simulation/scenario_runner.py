@@ -92,12 +92,39 @@ def build_controller(name: str, cfg: AppConfig, demand_schedule: DemandSchedule 
     raise ConfigurationError(f"Unknown controller {name!r}; choose from {CONTROLLERS}")
 
 
-def load_predictor(cfg: AppConfig, model_id: str | None = None) -> Predictor:
-    """Online predictor for the configured (or given) trained model."""
+def load_predictor(cfg: AppConfig, model_id: str | None = None, intersection_id: str | None = None) -> Predictor:
+    """Online predictor for the configured (or given) trained model and one intersection."""
     from src.prediction.inference import TrafficPredictor  # optional dependency: scikit-learn
 
     return TrafficPredictor.from_registry(cfg.prediction.models_dir, model_id or cfg.controllers.predictive.model,
-                                          cfg.intersection.id)
+                                          intersection_id or cfg.intersection.id)
+
+
+def build_controllers(name: str, cfg: AppConfig, spec: "SimulationSpec") -> TrafficController | dict[str, TrafficController]:
+    """One controller (single intersection) or one independent controller per network intersection.
+
+    ``spec.demand_schedule`` is either one schedule or a mapping intersection id -> schedule.
+    """
+    schedules = spec.demand_schedule
+    if len(cfg.net.ids) == 1:
+        schedule = schedules[cfg.intersection.id] if isinstance(schedules, Mapping) else schedules
+        return build_controller(name, cfg, schedule)
+    out = {}
+    for inter_id in cfg.net.ids:
+        schedule = schedules.get(inter_id) if isinstance(schedules, Mapping) else schedules
+        out[inter_id] = build_controller(name, cfg, schedule)
+    return out
+
+
+def load_predictors(cfg: AppConfig, controllers: Any, model_id: str | None = None) -> Any | None:
+    """Predictor(s) for controllers that need forecasts; None when none of them does."""
+    many = isinstance(controllers, Mapping)
+    needs = any(getattr(c, "needs_prediction", False) for c in (controllers.values() if many else [controllers]))
+    if not needs:
+        return None
+    if not many:
+        return load_predictor(cfg, model_id)
+    return {i: load_predictor(cfg, model_id, i) for i in controllers}
 
 
 def new_experiment_id() -> str:
@@ -111,7 +138,7 @@ class SimulationSpec:
     scenario: str
     sumocfg: Path
     duration: float                       # demand period, seconds
-    demand_schedule: DemandSchedule       # expected demand, for fixed_tuned
+    demand_schedule: DemandSchedule | Mapping[str, DemandSchedule]  # expected demand (per junction on a network)
     sim_epoch: datetime = SIM_EPOCH       # clock time of simulation second 0
     day_type: str | None = None
 
@@ -127,12 +154,27 @@ class RunResult:
     predictions: list[dict[str, Any]] = field(default_factory=list)
 
 
-def scenario_spec(scenario: str, duration: float | None = None) -> SimulationSpec:
-    """Spec for one of the named scenarios in configs/scenarios.yaml."""
+def scenario_spec(scenario: str, duration: float | None = None, cfg: AppConfig | None = None) -> SimulationSpec:
+    """Spec for a named scenario: configs/scenarios.yaml, or the active network's own scenarios."""
+    cfg = cfg or load_config()
+    sumocfg = PROJECT_ROOT / "sumo" / "configurations" / f"{scenario}.sumocfg"
+    if len(cfg.net.ids) > 1:
+        from src.simulation.network_demand import network_demand_config, od_pairs, schedule_from_windows
+
+        scenarios = network_demand_config(cfg.net).get("scenarios", {})
+        if scenario not in scenarios:
+            raise ConfigurationError(f"Unknown scenario {scenario!r} for network {cfg.net.name}; "
+                                     f"available: {sorted(scenarios)}")
+        if not sumocfg.is_file():
+            raise ConfigurationError(f"{sumocfg} missing; run `python scripts/generate_scenarios.py --network "
+                                     f"{cfg.net.name}`")
+        windows = scenarios[scenario]["windows"]
+        duration = float(duration or max(w["end"] for w in windows))
+        schedules = schedule_from_windows(windows, od_pairs(cfg.net), duration, duration)
+        return SimulationSpec(scenario, sumocfg, duration, schedules)
     scenarios = load_scenarios()
     if scenario not in scenarios["scenarios"]:
         raise ConfigurationError(f"Unknown scenario {scenario!r}; available: {sorted(scenarios['scenarios'])}")
-    sumocfg = PROJECT_ROOT / "sumo" / "configurations" / f"{scenario}.sumocfg"
     if not sumocfg.is_file():
         raise ConfigurationError(f"{sumocfg} missing; run `python scripts/generate_scenarios.py`")
     duration = float(duration or scenarios["scenarios"][scenario].get("duration")
@@ -143,7 +185,7 @@ def scenario_spec(scenario: str, duration: float | None = None) -> SimulationSpe
 
 def run_experiment(controller_name: str, scenario: str, *, duration: float | None = None, **kwargs: Any) -> RunResult:
     """Run a named scenario. See :func:`run_simulation` for the keyword arguments."""
-    return run_simulation(controller_name, scenario_spec(scenario, duration), **kwargs)
+    return run_simulation(controller_name, scenario_spec(scenario, duration, kwargs.get("cfg")), **kwargs)
 
 
 def run_simulation(
@@ -171,9 +213,9 @@ def run_simulation(
     """
     cfg = cfg or load_config()
     duration = spec.duration
-    controller = controller or build_controller(controller_name, cfg, spec.demand_schedule)
-    if getattr(controller, "needs_prediction", False) and predictor is None:
-        predictor = load_predictor(cfg)
+    controller = controller or build_controllers(controller_name, cfg, spec)
+    if predictor is None:
+        predictor = load_predictors(cfg, controller)
     experiment_id = experiment_id or new_experiment_id()
     out_dir = (output_root or cfg.paths.experiments_dir) / controller_name / experiment_id
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -188,7 +230,8 @@ def run_simulation(
         "seed": seed,
         "duration_seconds": duration,
         "drain_limit_seconds": drain_limit,
-        "prediction_model": predictor.model_version if predictor else None,
+        "network": cfg.net.name,
+        "prediction_model": _model_version(predictor),
         "data_label": "synthetic/simulated",
         "parameters": cfg.to_dict(),
     }
@@ -203,13 +246,13 @@ def run_simulation(
         while not session.step().done:
             pass
         end_time = session.sim_time
-    collector, actions, predictions = session.collector, session.actions, session.predictions
+    actions, predictions = session.actions, session.predictions
     minute_rows = session.minute_rows
     unfinished, blocked = session.unfinished, session.blocked
 
     metrics: dict[str, Any] = {
-        **collector.summary(),
-        **trip_metrics(parse_tripinfo(tripinfo), cfg.intersection.approaches, duration),
+        **session.queue_summary(),
+        **trip_metrics(parse_tripinfo(tripinfo), trip_groups(cfg), duration),
         "unfinished_vehicles": unfinished,
         "blocked_after_period": blocked,
         "simulated_seconds": end_time,
@@ -220,7 +263,11 @@ def run_simulation(
     if not keep_tripinfo:
         tripinfo.unlink(missing_ok=True)
     if write_timeseries:
-        _write_csv(out_dir / "timeseries.csv", collector.rows)
+        if len(session.nodes) == 1:
+            series = session.collector.rows
+        else:
+            series = [{"intersection_id": i, **r} for i, n in session.nodes.items() for r in n.collector.rows]
+        _write_csv(out_dir / "timeseries.csv", series)
     _write_csv(out_dir / "signal_actions.csv", actions)
     if predictions:
         _write_csv(out_dir / "predictions.csv", predictions)
@@ -230,6 +277,26 @@ def run_simulation(
                                                 "avg_queue": metrics["avg_queue_length"],
                                                 "output": out_dir})
     return RunResult(experiment_id, out_dir, metrics, run_config, minute_rows, actions, predictions)
+
+
+def trip_groups(cfg: AppConfig) -> Mapping[str, str]:
+    """Departure edge per group for per-group waits and fairness.
+
+    Single intersection: the four approaches. Network: the external entries
+    (every trip starts on an entry edge).
+    """
+    if len(cfg.net.ids) == 1:
+        return cfg.intersection.approaches
+    return {name: entry.in_edge for name, entry in cfg.net.entries.items()}
+
+
+def _model_version(predictor: Any) -> str | None:
+    if predictor is None:
+        return None
+    if isinstance(predictor, Mapping):
+        versions = {getattr(p, "model_version", None) for p in predictor.values()}
+        return next(iter(versions)) if len(versions) == 1 else ",".join(sorted(map(str, versions)))
+    return getattr(predictor, "model_version", None)
 
 
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -252,13 +319,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--gui", action="store_true", help="open sumo-gui")
     parser.add_argument("--gui-delay", type=int, default=100, help="sumo-gui delay per step in ms")
     parser.add_argument("--config", default=None, help="alternative YAML config")
+    parser.add_argument("--network", default="single", help="single or a network in configs/networks/")
     parser.add_argument("--model", default=None, help="prediction model id for --controller predictive")
     args = parser.parse_args(argv)
 
-    cfg = load_config(args.config)
+    cfg = load_config(args.config).with_network(args.network)
     setup_logging(cfg.log_level)
-    controller = build_controller(args.controller, cfg, scenario_spec(args.scenario, args.duration).demand_schedule)
-    predictor = load_predictor(cfg, args.model) if getattr(controller, "needs_prediction", False) else None
+    controller = build_controllers(args.controller, cfg, scenario_spec(args.scenario, args.duration, cfg))
+    predictor = load_predictors(cfg, controller, args.model)
     result = run_experiment(args.controller, args.scenario, seed=args.seed, duration=args.duration,
                             drain_limit=args.drain_limit, gui=args.gui,
                             gui_delay_ms=args.gui_delay, cfg=cfg, predictor=predictor, controller=controller)

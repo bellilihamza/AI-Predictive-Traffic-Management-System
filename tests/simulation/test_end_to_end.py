@@ -151,3 +151,46 @@ def test_session_controller_swap_keeps_signal_safe(tmp_path):
         if a["previous_phase"].endswith("GREEN"):
             assert 10 <= a["previous_duration"] <= 60
     assert len({a["controller_type"] for a in session.actions}) >= 2
+
+
+def test_grid_network_closed_loop(tmp_path):
+    """Four junctions, one controller each, legal signal sequences everywhere, swap across the network."""
+    from src.config import load_config
+    from src.simulation.scenario_runner import build_controllers, run_experiment, scenario_spec
+    from src.simulation.session import SimulationSession
+
+    cfg = load_config(env={}).with_network("grid")
+    result = run_experiment("adaptive", "grid_corridor_surge", seed=2, duration=900, drain_limit=600, cfg=cfg,
+                            output_root=tmp_path, experiment_id="EXP-GRID")
+    assert result.run_config["network"] == "grid"
+    assert result.metrics["completed_trips"] > 0 and result.metrics["unfinished_vehicles"] == 0
+    assert {a["intersection_id"] for a in result.actions} == {"A", "B", "C", "D"}
+    assert {r["intersection_id"] for r in result.minute_rows} == {"A", "B", "C", "D"}
+    assert {"avg_queue_A", "avg_queue_D", "avg_wait_nA", "avg_wait_sD"} <= set(result.metrics)
+    for j in "ABCD":
+        rows = [a for a in result.actions if a["intersection_id"] == j]
+        validate_sequence([SignalPhase.NS_GREEN] + [SignalPhase(a["phase"]) for a in rows])
+
+    spec = scenario_spec("grid_normal", 600, cfg)
+    session = SimulationSession(spec, build_controllers("fixed", cfg, spec), "fixed", cfg, seed=1, drain_limit=300)
+    with session:
+        t = 0
+        while not session.step().done:
+            t += 1
+            if t == 211:
+                session.set_controller(build_controllers("adaptive", cfg, spec), "adaptive")
+    for j in "ABCD":
+        rows = [a for a in session.actions if a["intersection_id"] == j]
+        validate_sequence([SignalPhase.NS_GREEN] + [SignalPhase(a["phase"]) for a in rows])
+        assert all(10 <= a["previous_duration"] <= 60 for a in rows if a["previous_phase"].endswith("GREEN"))
+
+
+def test_network_needs_one_controller_per_junction():
+    from src.config import load_config
+    from src.simulation.scenario_runner import build_controller, scenario_spec
+    from src.simulation.session import SimulationSession
+
+    cfg = load_config(env={}).with_network("grid")
+    spec = scenario_spec("grid_normal", 600, cfg)
+    with pytest.raises(ValueError):
+        SimulationSession(spec, build_controller("adaptive", cfg), "adaptive", cfg)
