@@ -5,6 +5,8 @@ Usage:
     python scripts/evaluate_days.py --split val --controllers adaptive predictive --weights 0 0.25 0.5 1 2
     # final comparison on the test week
     python scripts/evaluate_days.py --split test --controllers fixed fixed_tuned adaptive predictive
+    # including the RL policies (needs requirements-rl.txt and trained policies in models/rl)
+    python scripts/evaluate_days.py --split test --controllers adaptive predictive rl rl_pred
 
 Days come from the prediction model's metadata (validation or test dates), so
 evaluation days are never days the model was fitted on. The demand of each day
@@ -58,7 +60,7 @@ def run_job(day_iso: str, controller: str, weight: float | None, horizon: int | 
     label = variant_label(controller, weight, horizon)
     run_dir = Path(out_root) / "runs" / day_iso
     demand, spec = prepare_day(day, demand_seed, cfg, out_dir=run_dir / "demand")
-    predictor = load_predictor(cfg, model_id) if controller == "predictive" else None
+    predictor = load_predictor(cfg, model_id) if controller in ("predictive", "rl_pred") else None
     seed = day_seed(sumo_seed_base, day)
     safe = label.replace("(", "_").replace(")", "").replace(",", "_").replace("=", "")
     result = run_simulation(controller, spec, seed=seed, cfg=cfg, output_root=run_dir, predictor=predictor,
@@ -82,6 +84,32 @@ def run_job(day_iso: str, controller: str, weight: float | None, horizon: int | 
     return row
 
 
+PAIRED_METRICS = ["avg_waiting_time", "avg_queue_length", "max_queue_length", "worst_direction_avg_wait",
+                  "am_peak_avg_waiting_time", "pm_peak_avg_waiting_time", "incident_avg_waiting_time"]
+
+
+def paired_vs(runs: pd.DataFrame, baseline: str) -> list[str]:
+    """Per-day differences of every controller against ``baseline`` (negative = lower than baseline)."""
+    if baseline not in set(runs["controller"]):
+        return []
+    base = runs[runs["controller"] == baseline].set_index("day")
+    lines = [f"### Paired per-day difference vs {baseline} (negative = lower)", "",
+             "| Controller | Metric | Days lower | Mean difference | Relative |", "|---|---|---:|---:|---:|"]
+    for name, part in runs.groupby("controller", sort=False):
+        if name == baseline:
+            continue
+        part = part.set_index("day")
+        for m in PAIRED_METRICS:
+            if m not in part.columns:
+                continue
+            diff = (part[m] - base[m]).dropna()
+            if diff.empty:
+                continue
+            rel = diff.mean() / base.loc[diff.index, m].mean() * 100 if base.loc[diff.index, m].mean() else float("nan")
+            lines.append(f"| {name} | {m} | {(diff < 0).sum()}/{len(diff)} | {diff.mean():+.2f} | {rel:+.1f}% |")
+    return lines + [""]
+
+
 def summarise(runs: pd.DataFrame) -> str:
     def table(df: pd.DataFrame, cols: list[str], title: str) -> list[str]:
         g = df.groupby("controller", sort=False)[cols].mean()
@@ -99,6 +127,7 @@ def summarise(runs: pd.DataFrame) -> str:
     if not inc.empty:
         lines += table(inc, [f"incident_{k}" for k in ("avg_waiting_time", "avg_queue", "max_queue", "avg_travel_time")],
                        "Incident windows (surge + 15 min)")
+    lines += paired_vs(runs, "adaptive")
     for dt, part in runs.groupby("day_type"):
         lines += table(part, ["avg_waiting_time", "avg_queue_length", "max_queue_length", "avg_travel_time"],
                        f"Day type {dt}")

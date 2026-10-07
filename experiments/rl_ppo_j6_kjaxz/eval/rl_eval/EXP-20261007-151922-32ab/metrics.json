@@ -1,0 +1,163 @@
+{
+  "experiment_id": "EXP-20261007-151922-32ab",
+  "controller": "rl_eval",
+  "scenario": "day_2026-03-23",
+  "day_type": "weekday",
+  "start_time": "2026-03-23T06:00:00",
+  "seed": 10840001,
+  "duration_seconds": 57600.0,
+  "drain_limit_seconds": 1800.0,
+  "prediction_model": null,
+  "data_label": "synthetic/simulated",
+  "parameters": {
+    "sumo": {
+      "home": "",
+      "backend": "auto",
+      "step_length": 1.0,
+      "port": null,
+      "extra_args": []
+    },
+    "paths": {
+      "network": "sumo/networks/intersection.net.xml",
+      "scenarios_dir": "sumo/scenarios",
+      "experiments_dir": "experiments"
+    },
+    "intersection": {
+      "id": "I01",
+      "tls_id": "C",
+      "approaches": {
+        "north": "N_in",
+        "south": "S_in",
+        "east": "E_in",
+        "west": "W_in"
+      },
+      "vehicle_spacing_m": 7.5,
+      "stopped_speed_threshold_ms": 0.1
+    },
+    "signal": {
+      "min_green": 10,
+      "max_green": 60,
+      "yellow": 3,
+      "all_red": 1,
+      "initial_phase": "NS_GREEN"
+    },
+    "controllers": {
+      "fixed": {
+        "ns_green": 30,
+        "ew_green": 30
+      },
+      "fixed_tuned": {
+        "saturation_flow_per_lane": 1800,
+        "lanes_per_approach": 2,
+        "min_cycle": 40,
+        "max_cycle": 120,
+        "max_flow_ratio": 0.9,
+        "plan_interval": 3600
+      },
+      "adaptive": {
+        "queue_weight": 1.0,
+        "wait_weight": 0.1,
+        "density_weight": 5.0,
+        "hysteresis": 1.3,
+        "max_red_wait": 90
+      },
+      "predictive": {
+        "prediction_weight": 0.25,
+        "horizon_min": 5,
+        "use_warmup": true,
+        "model": null
+      },
+      "rl": {
+        "model": null,
+        "model_pred": null,
+        "decision_interval": 5,
+        "query_after_min_green": true
+      }
+    },
+    "prediction": {
+      "horizons": [
+        5,
+        15
+      ],
+      "history_minutes": 15,
+      "train_weeks": 3,
+      "val_weeks": 1,
+      "test_weeks": 1,
+      "mape_min_actual": 1.0,
+      "random_state": 42,
+      "models_dir": "models/prediction",
+      "random_forest": {
+        "n_estimators": 100,
+        "max_depth": 14,
+        "min_samples_leaf": 5
+      },
+      "ridge_alpha": 1.0
+    },
+    "rl": {
+      "models_dir": "models/rl",
+      "reward": {
+        "queue": 1.0,
+        "wait": 0.5,
+        "throughput": 0.2,
+        "starvation": 1.0,
+        "switch": 0.05
+      },
+      "episode_seconds": 3600,
+      "warmup_seconds": 300,
+      "total_timesteps": 300000,
+      "n_envs": 4,
+      "eval_every": 50000,
+      "eval_days": [
+        "2026-03-23",
+        "2026-03-27"
+      ],
+      "seed": 0,
+      "ppo": {
+        "learning_rate": 0.0003,
+        "n_steps": 512,
+        "batch_size": 256,
+        "n_epochs": 10,
+        "gamma": 0.98,
+        "gae_lambda": 0.95,
+        "ent_coef": 0.01,
+        "clip_range": 0.2,
+        "net_arch": [
+          64,
+          64
+        ]
+      }
+    },
+    "log_level": "INFO"
+  },
+  "metrics": {
+    "avg_queue_length": 4.14734375,
+    "max_queue_length": 32,
+    "max_total_queue": 50,
+    "avg_queue_north": 0.9158159722222222,
+    "avg_queue_south": 0.3620659722222222,
+    "avg_queue_east": 1.9236805555555556,
+    "avg_queue_west": 0.94578125,
+    "completed_trips": 26556,
+    "removed_trips": 0,
+    "throughput_per_hour": 1659.3125,
+    "avg_waiting_time": 9.393131495707184,
+    "max_waiting_time": 255.0,
+    "avg_travel_time": 67.13224883265552,
+    "avg_time_loss": 21.81302266907667,
+    "avg_stops": 1.259451724657328,
+    "avg_co2_g": 134.5640064753728,
+    "avg_fuel_g": 43.62404101596626,
+    "fairness_jain_wait": 0.8539341421980405,
+    "worst_direction_avg_wait": 14.988049901510177,
+    "avg_wait_north": 7.253196590303676,
+    "avg_wait_south": 5.105427046263345,
+    "avg_wait_east": 14.988049901510177,
+    "avg_wait_west": 8.34640334438518,
+    "unfinished_vehicles": 0,
+    "blocked_after_period": 0,
+    "simulated_seconds": 57654.0,
+    "signal_changes": 12081,
+    "green_phases": 4027,
+    "wall_clock_seconds": 27.78
+  }
+}

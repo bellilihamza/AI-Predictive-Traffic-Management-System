@@ -1,0 +1,85 @@
+# Reinforcement learning (milestone 3)
+
+> Optional layer (spec rule 7): install with `pip install -r requirements-rl.txt`.
+> Everything else works without it. Trained and evaluated on **synthetic / simulated** data only.
+
+## 1. Safety first
+
+The agent never sets the lights itself (spec §40):
+
+```text
+RL policy ──► KEEP / SWITCH ──► SafetyLayer ──► validated phase ──► TraCI ──► SUMO
+```
+
+`SafetyLayer` (`src/control/safety.py`) is the same one every other controller uses: GREEN →
+YELLOW (3 s) → ALL_RED (1 s) → GREEN, min green 10 s, max green 60 s. Tests drive the
+environment with an agent that always presses SWITCH and one that always presses KEEP and
+check that every logged phase sequence is legal and every green lasts 10–60 s
+(`tests/simulation/test_rl.py`).
+
+## 2. MDP
+
+| Element | Definition | Code |
+|---|---|---|
+| Decision points | once a switch is allowed (green ≥ min green), then every 5 s while green; nothing is asked during yellow / all-red | `DecisionSchedule` |
+| Actions | `Discrete(2)`: 0 = keep the current green, 1 = request a switch (spec §37) | `SumoSignalEnv` |
+| Observation (`ppo`) | 23 values in [0, 1]: per approach queue/40, mean waiting/120 s, density, vehicles/80, time since green/120 s; NS-green and EW-green flags; time in phase / max green | `build_observation` |
+| Observation (`ppo_pred`) | the above + predicted arrivals/min per approach over the next 5 min (/30, from `random_forest_v1`) + a "forecast available" flag (28 values) | `build_observation` |
+| Reward per decision | − 1.0 · mean halted vehicles / 10 − 0.5 · mean waiting / 60 s + 0.2 · departures / 5 − 1.0 · [an approach with vehicles red > 90 s] − 0.05 · [agent-triggered switch] | `compute_reward` |
+| Episode | random 1-hour window of a random **training-week** day, random SUMO seed; the preceding 5 min are driven by the adaptive controller (realistic start, not rewarded) | `SumoSignalEnv.reset` |
+
+The observation and the decision schedule live in one module
+(`src/control/rl/observation.py`) used by both the environment and the deployed
+`RLController`, so the policy sees exactly the same inputs at the same moments in training
+and in deployment. The observation is built from `TrafficState` only (spec rule 5).
+
+## 3. Training protocol
+
+* Algorithm: PPO (stable-baselines3), `MlpPolicy` 64×64, 4 parallel SUMO environments
+  (libsumo, one per process), γ = 0.98 (one step ≈ 5 s, so ≈ 4 min effective horizon),
+  learning rate 3e-4, n_steps 512, batch 256, 10 epochs, entropy 0.01, clip 0.2, seed 0.
+* Observation and reward normalisation: `VecNormalize`; the observation statistics are
+  stored next to the policy (`obs_normalization.json`) and applied by `RLController`.
+* Data split shared with the prediction model: episodes come from the **training weeks**
+  (2026-03-02 … 03-22); every 50k decisions the current policy drives two **validation**
+  days (Mon 2026-03-23, Fri 2026-03-27) for the full 16 hours, and the checkpoint with the
+  lowest average waiting time is kept. The **test week** is used only for the final comparison.
+* Output: `models/rl/<ppo|ppo_pred>_v<N>/` with `model.zip`, `obs_normalization.json`,
+  `metadata.json` (all settings, seeds, days, evaluations), `learning_curve.csv`,
+  `evaluations.csv`. Versions are never overwritten. Policies are small (~170 KB) and committed.
+
+```powershell
+python -m src.control.rl.train --variant ppo
+python -m src.control.rl.train --variant ppo_pred
+python scripts/evaluate_days.py --split test --controllers fixed_tuned adaptive predictive rl rl_pred
+python -m src.simulation.scenario_runner --controller rl --scenario morning_peak --gui   # watch it
+```
+
+## 4. First attempt (`ppo_v1`) and what changed
+
+`ppo_v1` asked the agent every 5 s from the first green second and used raw (un-normalised)
+observations and rewards. It collapsed to pressing SWITCH almost always (≈ 93–100 % of
+decisions), i.e. cycling at the 10 s minimum green, and later in training became unstable
+(validation wait 13.95 s at 150k decisions, 29 s at 300k). Two likely causes:
+
+1. During the first 10 s of every green a SWITCH request has no effect (the safety layer
+   defers it), so most decisions were meaningless and credit assignment was hard.
+2. Observation values were tiny (most around 0.01–0.1) and reward magnitude varied strongly with
+   the time of day.
+
+`ppo_v2` onwards: the agent is asked only once a switch is possible, observations and rewards
+are normalised, and the throughput weight was reduced from 0.5 to 0.2. `ppo_v1` is kept in
+`models/rl/` for the record and is not used in the comparison.
+
+## 5. Results
+
+See `docs/experiments.md` section 4.
+
+## 6. Limitations
+
+* One isolated intersection with two phases; the action space is the simplest one (keep/switch).
+* Trained on 21 synthetic days; the agent has not seen other demand patterns or networks.
+* Checkpoint selection uses only two validation days.
+* One training seed per variant: RL results vary between seeds, and that variance was not measured.
+* Training and evaluation are in SUMO; a learned policy must never control real signals without
+  certified hardware, independent safety systems and authorisation (spec §96).
