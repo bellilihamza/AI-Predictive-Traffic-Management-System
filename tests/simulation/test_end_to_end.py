@@ -64,3 +64,36 @@ def test_same_seed_is_reproducible(tmp_path):
 def test_unknown_scenario_rejected(tmp_path):
     with pytest.raises(ConfigurationError):
         run_experiment("fixed", "rush_hour_on_mars", output_root=tmp_path)
+
+
+def test_history_day_is_simulated_and_stored(tmp_path):
+    """A short synthetic day: prepare files, simulate, store in a fresh database."""
+    from datetime import date
+
+    from src.config import load_config
+    from src.database.database import get_engine, init_db
+    from src.database.repository import TrafficRepository
+    from src.simulation.demand import load_demand_config
+    from src.simulation.history import prepare_day, store_result
+    from src.simulation.scenario_runner import run_simulation
+
+    cfg = load_config(env={})
+    demand_cfg = load_demand_config()
+    demand_cfg["simulation"] = {**demand_cfg["simulation"], "start": "07:20", "end": "07:30"}
+    demand_cfg["incidents"] = {**demand_cfg["incidents"], "probability_per_day": 1.0,
+                               "earliest": "07:21", "latest": "07:22"}
+    demand, spec = prepare_day(date(2026, 3, 3), 1, cfg, out_dir=tmp_path / "day", demand_config=demand_cfg)
+    assert spec.duration == 600 and spec.sim_epoch.hour == 7
+
+    result = run_simulation("fixed_tuned", spec, seed=4, cfg=cfg, output_root=tmp_path, experiment_id="HIST-T")
+    assert len(result.minute_rows) == 10 * 4
+    assert result.minute_rows[0]["timestamp"].strftime("%H:%M") == "07:20"
+
+    engine = get_engine(f"sqlite:///{tmp_path / 'h.db'}")
+    init_db(engine)
+    repo = TrafficRepository(engine)
+    store_result(repo, result, spec, "history", 4, demand=demand)
+    obs = repo.observations("history")
+    assert len(obs) == 40 and obs.arrivals.sum() > 0
+    assert len(repo.events()) == 1
+    assert repo.runs().controller.tolist() == ["fixed_tuned"]

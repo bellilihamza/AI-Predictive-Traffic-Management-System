@@ -1,0 +1,55 @@
+# SYNTHETIC / SIMULATED daily demand profiles used to generate the historical
+# dataset (scripts/generate_history.py). NOT real-world counts.
+#
+# Each day type lists anchor points "HH:MM: veh/h" per approach; demand is
+# linearly interpolated between anchors and held constant outside them.
+# The weekday morning shape follows PROJECT_SPEC.md section 2: north becomes busy
+# around 07:35, east around 07:40, west around 07:45, south stays light.
+
+simulation:
+  start: "06:00"            # simulation time 0 corresponds to this clock time
+  end: "22:00"
+  bin_minutes: 5            # demand is piecewise constant per bin
+  scale: 1.2                # multiplies every profile value (weekday peaks ~55-60 % of capacity)
+
+day_types:
+  # Python weekday(): Monday = 0 ... Sunday = 6
+  weekday: [0, 1, 2, 3]
+  friday: [4]
+  saturday: [5]
+  sunday: [6]
+
+noise:
+  day_factor_sigma: 0.08    # per day and approach, multiplicative N(1, sigma)
+  bin_sigma: 0.10           # per 5-min bin and approach, multiplicative N(1, sigma)
+  time_shift_sigma_min: 5   # whole-day shift of the profile in minutes, N(0, sigma)
+
+incidents:
+  # Unpredictable surges (e.g. an event or a diversion). Not tied to the calendar.
+  probability_per_day: 0.3
+  earliest: "07:00"
+  latest: "20:00"
+  multiplier: [2.0, 3.5]    # uniform range
+  duration_min: [10, 30]    # uniform range
+
+profiles:
+  weekday:
+    north: {"06:00": 150, "07:00": 400, "07:35": 900, "08:15": 600, "09:30": 300, "12:00": 350, "16:30": 400, "17:30": 550, "19:00": 300, "22:00": 120}
+    east:  {"06:00": 120, "07:10": 300, "07:40": 750, "08:20": 500, "09:30": 280, "12:00": 320, "16:30": 500, "17:30": 700, "19:00": 350, "22:00": 120}
+    south: {"06:00": 80,  "07:30": 200, "09:00": 150, "12:00": 220, "17:00": 380, "18:00": 300, "22:00": 80}
+    west:  {"06:00": 100, "07:15": 300, "07:45": 650, "08:30": 400, "12:00": 300, "16:45": 550, "17:45": 750, "19:00": 350, "22:00": 100}
+  friday:
+    north: {"06:00": 140, "07:00": 360, "07:35": 800, "08:15": 550, "09:30": 300, "12:00": 380, "16:00": 450, "17:15": 500, "19:00": 350, "22:00": 180}
+    east:  {"06:00": 110, "07:10": 280, "07:40": 680, "08:20": 450, "09:30": 280, "12:00": 350, "15:30": 600, "17:00": 900, "18:30": 500, "22:00": 200}
+    south: {"06:00": 80,  "07:30": 180, "09:00": 150, "12:00": 250, "16:30": 300, "18:00": 280, "22:00": 120}
+    west:  {"06:00": 100, "07:15": 280, "07:45": 600, "08:30": 380, "12:00": 320, "15:45": 600, "17:15": 850, "18:45": 450, "22:00": 180}
+  saturday:
+    north: {"06:00": 60,  "09:00": 180, "11:30": 350, "14:00": 300, "17:00": 280, "19:30": 320, "22:00": 150}
+    east:  {"06:00": 50,  "09:00": 160, "12:00": 330, "15:00": 280, "18:00": 260, "20:00": 300, "22:00": 140}
+    south: {"06:00": 40,  "09:00": 120, "12:00": 250, "16:00": 220, "22:00": 100}
+    west:  {"06:00": 50,  "09:00": 170, "12:30": 340, "15:00": 300, "19:00": 300, "22:00": 150}
+  sunday:
+    north: {"06:00": 40,  "09:00": 120, "11:30": 250, "14:00": 220, "17:00": 200, "20:00": 180, "22:00": 90}
+    east:  {"06:00": 35,  "09:00": 100, "12:00": 220, "15:00": 200, "18:00": 230, "22:00": 90}
+    south: {"06:00": 30,  "09:00": 80,  "12:00": 180, "16:00": 160, "22:00": 70}
+    west:  {"06:00": 35,  "09:00": 110, "12:30": 240, "15:00": 210, "18:00": 220, "22:00": 90}

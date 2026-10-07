@@ -20,3 +20,10 @@ experiments/*/EXP-*/
 Thumbs.db
 .idea/
 .vscode/
+
+# Generated synthetic dataset (regenerate with scripts/generate_history.py)
+datasets/traffic.db*
+datasets/generated/
+
+# Trained model binaries (metadata.json files are committed)
+models/**/*.joblib
