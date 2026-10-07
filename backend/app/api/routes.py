@@ -169,18 +169,42 @@ def models(request: Request) -> dict[str, Any]:
 
 @ws_router.websocket("/ws/live")
 async def live_feed(websocket: WebSocket) -> None:
-    """Pushes a snapshot message (≈10/s at most) and a status message when a run ends."""
+    """Pushes a snapshot message (≈10/s at most) and a status message when a run ends.
+
+    The handler also watches the socket, so a client that disconnects while no
+    simulation is publishing is noticed immediately (no leaked subscribers), and
+    it ends when the service closes its subscribers on shutdown.
+    """
     await websocket.accept()
     live = websocket.app.state.live
     queue = live.subscribe()
+    disconnected = asyncio.create_task(_wait_for_disconnect(websocket))
     try:
         await websocket.send_json({"type": "status", "status": dict(live.status)})
         if live.latest is not None:
             await websocket.send_json(live.latest)
         while True:
-            message = await queue.get()
+            next_message = asyncio.create_task(queue.get())
+            done, _ = await asyncio.wait({next_message, disconnected}, return_when=asyncio.FIRST_COMPLETED)
+            if disconnected in done:
+                next_message.cancel()
+                break
+            message = next_message.result()
+            if message is None:   # service shutting down
+                await websocket.close()
+                break
             await websocket.send_json(message)
-    except (WebSocketDisconnect, asyncio.CancelledError):
+    except (WebSocketDisconnect, asyncio.CancelledError, RuntimeError):
         pass
     finally:
+        disconnected.cancel()
         live.unsubscribe(queue)
+
+
+async def _wait_for_disconnect(websocket: WebSocket) -> None:
+    """Consume client messages until the client goes away (clients send nothing meaningful)."""
+    try:
+        while True:
+            await websocket.receive_text()
+    except (WebSocketDisconnect, RuntimeError):
+        return

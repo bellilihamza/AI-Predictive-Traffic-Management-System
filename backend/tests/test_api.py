@@ -133,3 +133,21 @@ def test_live_run_reports_errors(client):
     assert r.status_code == 200
     assert _wait_for(lambda: client.get("/api/simulations").json()["status"]["status"] == "error")
     assert "outside the simulated day" in client.get("/api/simulations").json()["status"]["error"]
+
+
+def test_websocket_disconnect_is_detected_without_traffic(client):
+    """A client that leaves while nothing is published must not leak a subscriber."""
+    live = client.app.state.live
+    with client.websocket_connect("/ws/live") as ws:
+        assert ws.receive_json()["type"] == "status"
+        assert _wait_for(lambda: live.subscriber_count == 1, timeout=5)
+    assert _wait_for(lambda: live.subscriber_count == 0, timeout=5)
+
+
+def test_close_subscribers_ends_open_handlers(client):
+    live = client.app.state.live
+    with client.websocket_connect("/ws/live") as ws:
+        ws.receive_json()
+        assert _wait_for(lambda: live.subscriber_count == 1, timeout=5)
+        live.close_subscribers()
+        assert _wait_for(lambda: live.subscriber_count == 0, timeout=5)

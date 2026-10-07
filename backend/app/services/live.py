@@ -103,6 +103,21 @@ class LiveSimulationService:
             self._subscribers.append((asyncio.get_running_loop(), queue))
         return queue
 
+    def close_subscribers(self) -> None:
+        """Ask every WebSocket handler to finish (used on shutdown)."""
+        with self._lock:
+            subscribers = list(self._subscribers)
+        for loop, queue in subscribers:
+            try:
+                loop.call_soon_threadsafe(_put_latest, queue, None)
+            except RuntimeError:
+                pass
+
+    @property
+    def subscriber_count(self) -> int:
+        with self._lock:
+            return len(self._subscribers)
+
     def unsubscribe(self, queue: asyncio.Queue) -> None:
         with self._lock:
             self._subscribers = [(lp, q) for lp, q in self._subscribers if q is not queue]
@@ -237,7 +252,7 @@ class LiveSimulationService:
         return point
 
 
-def _put_latest(queue: asyncio.Queue, message: dict[str, Any]) -> None:
+def _put_latest(queue: asyncio.Queue, message: dict[str, Any] | None) -> None:
     """Keep only the freshest messages for slow clients."""
     while queue.full():
         try:

@@ -27,7 +27,8 @@ def create_app(cfg: AppConfig | None = None, database_url: str | None = None,
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         yield
-        app.state.live.stop()   # never leave a SUMO process behind
+        app.state.live.stop()                 # never leave a SUMO process behind
+        app.state.live.close_subscribers()    # let open WebSocket handlers finish
 
     app = FastAPI(title="AI Predictive Traffic Management API", version="0.1.0",
                   description="Live SUMO simulation, forecasts, explanations and experiment results. "
