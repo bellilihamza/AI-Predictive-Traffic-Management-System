@@ -1,0 +1,162 @@
+{
+  "model_id": "ppo_v2",
+  "variant": "ppo",
+  "created_at": "2026-10-07T15:36:26",
+  "data_label": "synthetic/simulated",
+  "use_prediction": false,
+  "prediction_model": null,
+  "observation": [
+    "north_queue",
+    "north_waiting",
+    "north_density",
+    "north_vehicles",
+    "north_red_time",
+    "south_queue",
+    "south_waiting",
+    "south_density",
+    "south_vehicles",
+    "south_red_time",
+    "east_queue",
+    "east_waiting",
+    "east_density",
+    "east_vehicles",
+    "east_red_time",
+    "west_queue",
+    "west_waiting",
+    "west_density",
+    "west_vehicles",
+    "west_red_time",
+    "ns_green",
+    "ew_green",
+    "time_in_phase"
+  ],
+  "actions": [
+    "KEEP",
+    "SWITCH"
+  ],
+  "decision_interval": 5,
+  "min_green_gate": 10,
+  "normalization": "VecNormalize (observations and rewards); observation stats in obs_normalization.json",
+  "reward_weights": {
+    "queue": 1.0,
+    "wait": 0.5,
+    "throughput": 0.2,
+    "starvation": 1.0,
+    "switch": 0.05
+  },
+  "episode_seconds": 3600,
+  "warmup_seconds": 300,
+  "training_days": [
+    "2026-03-02",
+    "2026-03-03",
+    "2026-03-04",
+    "2026-03-05",
+    "2026-03-06",
+    "2026-03-07",
+    "2026-03-08",
+    "2026-03-09",
+    "2026-03-10",
+    "2026-03-11",
+    "2026-03-12",
+    "2026-03-13",
+    "2026-03-14",
+    "2026-03-15",
+    "2026-03-16",
+    "2026-03-17",
+    "2026-03-18",
+    "2026-03-19",
+    "2026-03-20",
+    "2026-03-21",
+    "2026-03-22"
+  ],
+  "eval_days": [
+    "2026-03-23",
+    "2026-03-27"
+  ],
+  "timesteps": 301056,
+  "n_envs": 4,
+  "seed": 0,
+  "ppo": {
+    "learning_rate": 0.0003,
+    "n_steps": 512,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.98,
+    "gae_lambda": 0.95,
+    "ent_coef": 0.01,
+    "clip_range": 0.2,
+    "net_arch": [
+      64,
+      64
+    ]
+  },
+  "selected_checkpoint_timesteps": 301056,
+  "selected_by": "lowest mean avg_waiting_time on eval_days (validation week)",
+  "evaluations": [
+    {
+      "timesteps": 50000,
+      "avg_waiting_time": 12.307788001767772,
+      "avg_queue_length": 6.003628472222222,
+      "max_queue_length": 40.5,
+      "avg_travel_time": 73.42643269699096,
+      "worst_direction_avg_wait": 17.111095229817796,
+      "eval_seconds": 59.9
+    },
+    {
+      "timesteps": 100000,
+      "avg_waiting_time": 13.51147978749726,
+      "avg_queue_length": 6.608480902777778,
+      "max_queue_length": 32.5,
+      "avg_travel_time": 79.13571450212376,
+      "worst_direction_avg_wait": 19.389955312254312,
+      "eval_seconds": 63.0
+    },
+    {
+      "timesteps": 150000,
+      "avg_waiting_time": 11.987302788187295,
+      "avg_queue_length": 5.836015625,
+      "max_queue_length": 39.0,
+      "avg_travel_time": 73.09073596737562,
+      "worst_direction_avg_wait": 15.153494107383349,
+      "eval_seconds": 57.9
+    },
+    {
+      "timesteps": 200000,
+      "avg_waiting_time": 12.558412452108847,
+      "avg_queue_length": 6.160564236111111,
+      "max_queue_length": 34.5,
+      "avg_travel_time": 76.54868610192342,
+      "worst_direction_avg_wait": 17.074506178421593,
+      "eval_seconds": 59.1
+    },
+    {
+      "timesteps": 250000,
+      "avg_waiting_time": 12.042131718735908,
+      "avg_queue_length": 5.888515625,
+      "max_queue_length": 35.5,
+      "avg_travel_time": 74.3632223632747,
+      "worst_direction_avg_wait": 16.27099011286539,
+      "eval_seconds": 60.6
+    },
+    {
+      "timesteps": 300000,
+      "avg_waiting_time": 12.090656404092432,
+      "avg_queue_length": 5.902395833333333,
+      "max_queue_length": 39.5,
+      "avg_travel_time": 72.01898773742596,
+      "worst_direction_avg_wait": 15.55289640462689,
+      "eval_seconds": 60.2
+    },
+    {
+      "timesteps": 301056,
+      "avg_waiting_time": 11.907153337281642,
+      "avg_queue_length": 5.799739583333333,
+      "max_queue_length": 40.0,
+      "avg_travel_time": 71.38096740096857,
+      "worst_direction_avg_wait": 15.482698093329926,
+      "eval_seconds": 58.1
+    }
+  ],
+  "episodes": 1068,
+  "training_seconds": 1403.8
+}
