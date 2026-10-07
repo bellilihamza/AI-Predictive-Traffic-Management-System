@@ -16,13 +16,23 @@ from src.database.models import Base
 DEFAULT_DB_PATH = PROJECT_ROOT / "datasets" / "traffic.db"
 
 
-def database_url(url: str | None = None) -> str:
-    """Explicit URL, else DATABASE_URL env var, else the project SQLite file."""
-    return url or os.environ.get("DATABASE_URL") or f"sqlite:///{DEFAULT_DB_PATH.as_posix()}"
+def database_url(url: str | None = None, network: str | None = None) -> str:
+    """Explicit URL, else DATABASE_URL env var, else the project SQLite file.
+
+    Each network keeps its own default file (datasets/traffic.db for the single
+    intersection, datasets/traffic_<network>.db otherwise), so histories of
+    different networks can never be mixed in training.
+    """
+    if url:
+        return url
+    if os.environ.get("DATABASE_URL"):
+        return os.environ["DATABASE_URL"]
+    path = DEFAULT_DB_PATH if network in (None, "", "single") else DEFAULT_DB_PATH.with_name(f"traffic_{network}.db")
+    return f"sqlite:///{path.as_posix()}"
 
 
-def get_engine(url: str | None = None) -> Engine:
-    url = database_url(url)
+def get_engine(url: str | None = None, network: str | None = None) -> Engine:
+    url = database_url(url, network)
     if url.startswith("sqlite:///"):
         Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(url, future=True)

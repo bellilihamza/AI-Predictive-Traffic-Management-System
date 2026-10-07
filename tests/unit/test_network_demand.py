@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -57,3 +57,17 @@ def test_network_day_is_deterministic_and_covers_all_entries():
     assert a.windows == b.windows
     assert set(a.windows[0]) == {"begin", "end", *NET.entries}
     assert a.windows[-1]["end"] == a.duration_s == 16 * 3600
+
+
+def test_network_incident_event_rows():
+    from types import SimpleNamespace
+
+    from src.simulation.history import _event_rows
+
+    demand = SimpleNamespace(start=datetime(2026, 3, 3, 6),
+                             incidents=[{"entry": "nA", "start_s": 60, "end_s": 120, "multiplier": 2.5}])
+    entries = {k: {"junction": e.junction, "direction": e.direction} for k, e in NET.entries.items()}
+    result = SimpleNamespace(run_config={"parameters": {"network": {"entries": entries}}})
+    (row,) = _event_rows(demand, "R", result)
+    assert (row["intersection_id"], row["direction"], row["magnitude"]) == ("A", "north", 2.5)
+    assert row["end"] - row["start"] == timedelta(seconds=60)

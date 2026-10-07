@@ -26,19 +26,24 @@ from src.config import load_config  # noqa: E402
 from src.database.database import get_engine, init_db  # noqa: E402
 from src.database.repository import TrafficRepository  # noqa: E402
 from src.logging_config import setup_logging  # noqa: E402
-from src.simulation.history import GENERATED_DIR, day_seed, prepare_day, store_result  # noqa: E402
+from src.simulation.history import GENERATED_DIR, day_seed, prepare_any_day, store_result  # noqa: E402
 from src.simulation.scenario_runner import run_simulation  # noqa: E402
 
 CONTROLLER = "adaptive"
 
 
-def simulate_day(day_iso: str, demand_seed: int, sumo_seed_base: int):
-    cfg = load_config()
+def run_id(network: str, day_iso: str) -> str:
+    return f"HIST-{day_iso}" if network == "single" else f"HIST-{network}-{day_iso}"
+
+
+def simulate_day(day_iso: str, demand_seed: int, sumo_seed_base: int, network: str = "single"):
+    cfg = load_config().with_network(network)
     day = date.fromisoformat(day_iso)
-    demand, spec = prepare_day(day, demand_seed, cfg)
+    demand, spec = prepare_any_day(day, demand_seed, cfg)
     seed = day_seed(sumo_seed_base, day)
-    result = run_simulation(CONTROLLER, spec, seed=seed, cfg=cfg, output_root=GENERATED_DIR / day_iso,
-                            experiment_id=f"HIST-{day_iso}", keep_tripinfo=False, write_timeseries=False)
+    out = GENERATED_DIR / day_iso if network == "single" else GENERATED_DIR / network / day_iso
+    result = run_simulation(CONTROLLER, spec, seed=seed, cfg=cfg, output_root=out,
+                            experiment_id=run_id(network, day_iso), keep_tripinfo=False, write_timeseries=False)
     return demand, spec, result, seed
 
 
@@ -50,33 +55,39 @@ def main() -> None:
     parser.add_argument("--demand-seed", type=int, default=2026)
     parser.add_argument("--sumo-seed", type=int, default=7)
     parser.add_argument("--workers", type=int, default=4)
-    parser.add_argument("--database", default=None, help="SQLAlchemy URL (default: datasets/traffic.db)")
+    parser.add_argument("--network", default="single", help="single or a network in configs/networks/")
+    parser.add_argument("--database", default=None,
+                        help="SQLAlchemy URL (default: datasets/traffic.db, or datasets/traffic_<network>.db)")
     parser.add_argument("--replace", action="store_true", help="overwrite days already in the database")
     args = parser.parse_args()
 
     setup_logging("WARNING")
-    cfg = load_config()
-    engine = get_engine(args.database)
+    cfg = load_config().with_network(args.network)
+    engine = get_engine(args.database, args.network)
     init_db(engine)
     repo = TrafficRepository(engine)
-    repo.ensure_intersection(cfg.intersection.id, "Synthetic 4-arm intersection (SUMO)",
-                             {"approaches": dict(cfg.intersection.approaches), "tls_id": cfg.intersection.tls_id})
+    for inter in cfg.intersections:
+        repo.ensure_intersection(inter.id, f"Synthetic 4-arm intersection {inter.id} ({cfg.net.name}, SUMO)",
+                                 {"approaches": dict(inter.approaches), "tls_id": inter.tls_id,
+                                  "network": cfg.net.name})
 
     start = date.fromisoformat(args.start)
     n_days = args.days or args.weeks * 7
     days = [start + timedelta(days=i) for i in range(n_days)]
     existing = set(repo.runs("history")["id"]) if not args.replace else set()
-    todo = [d for d in days if f"HIST-{d.isoformat()}" not in existing]
+    todo = [d for d in days if run_id(args.network, d.isoformat()) not in existing]
     print(f"{len(days)} days requested, {len(days) - len(todo)} already stored, simulating {len(todo)} "
           f"with {args.workers} workers")
 
     t0 = time.perf_counter()
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
-        futures = {pool.submit(simulate_day, d.isoformat(), args.demand_seed, args.sumo_seed): d for d in todo}
+        futures = {pool.submit(simulate_day, d.isoformat(), args.demand_seed, args.sumo_seed, args.network): d
+                   for d in todo}
         for i, fut in enumerate(as_completed(futures), 1):
             demand, spec, result, seed = fut.result()
             store_result(repo, result, spec, "history", seed, demand=demand, replace=args.replace)
-            inc = ", ".join(f"{x.direction.value} x{x.multiplier}" for x in demand.incidents) or "-"
+            inc = ", ".join(f"{x['entry']} x{x['multiplier']}" if isinstance(x, dict) else
+                            f"{x.direction.value} x{x.multiplier}" for x in demand.incidents) or "-"
             print(f"[{i}/{len(todo)}] {demand.day} {demand.day_type:<8} trips={result.metrics['completed_trips']:>6} "
                   f"wait={result.metrics['avg_waiting_time']:5.1f}s rows={len(result.minute_rows)} incidents={inc} "
                   f"({result.metrics['wall_clock_seconds']:.0f}s)", flush=True)

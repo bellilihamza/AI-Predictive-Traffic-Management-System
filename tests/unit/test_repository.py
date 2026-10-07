@@ -60,3 +60,13 @@ def test_model_versions_are_unique(repo):
     with pytest.raises(ValueError):
         repo.register_model(row)
     assert repo.model_versions().id.tolist() == ["rf_v1"]
+
+
+def test_database_url_per_network(monkeypatch):
+    from src.database.database import database_url
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    assert database_url().endswith("datasets/traffic.db")
+    assert database_url(network="single").endswith("datasets/traffic.db")
+    assert database_url(network="grid").endswith("datasets/traffic_grid.db")
+    assert database_url("sqlite:///x.db", network="grid") == "sqlite:///x.db"
