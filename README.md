@@ -4,13 +4,13 @@ An AI traffic-light system that learns historical traffic patterns, predicts
 congestion and adjusts signal timing proactively, within safety and fairness
 constraints. The full specification is in [`PROJECT_SPEC.md`](PROJECT_SPEC.md).
 
-The project is built in milestones (spec §88–92). **Current status: milestone 2 complete.**
+The project is built in milestones (spec §88–92). **Current status: milestone 3 complete.**
 
 | Milestone | Content | Status |
 |---|---|---|
 | 1 | SUMO intersection + TraCI + `TrafficState` + fixed & adaptive controllers + safety layer + metrics | ✅ done |
 | 2 | Tuned fixed baseline + synthetic history (SQLite) + prediction models + predictive controller | ✅ done |
-| 3 | RL controller + comparison | not started |
+| 3 | PPO controllers (`rl`, `rl_pred`) behind the safety layer + comparison | ✅ done |
 | 4 | YOLO + tracking → `TrafficState` from video | not started |
 | 5 | Dashboard + multi-intersection + advanced prediction | not started |
 
@@ -70,6 +70,12 @@ fairness. See [`docs/experiments.md`](docs/experiments.md) for all numbers and c
 [`docs/ai.md`](docs/ai.md) for the data and models, and [`docs/architecture.md`](docs/architecture.md)
 for the design.
 
+Milestone 3 adds an optional RL layer (`pip install -r requirements-rl.txt`): a gymnasium
+SUMO environment, PPO policies (with and without forecasts) that only propose KEEP / SWITCH
+through the same safety layer, and their comparison. On the synthetic test week the policies
+win in regular busy periods but lose overall to the adaptive controller, mainly because they
+handle rare traffic surges poorly. See [`docs/rl.md`](docs/rl.md).
+
 ## Repository layout
 
 ```text
@@ -80,13 +86,15 @@ scripts/            build_network.py, generate_scenarios.py, compare_controllers
 src/traffic/        TrafficState, feature maths, per-step metrics, minute aggregation, TrafficPrediction
 src/simulation/     SUMO client (traci/libsumo), TraCI adapter, runner, demand + history generation
 src/control/        controller interface, safety layer, fixed / Webster, adaptive, predictive controllers
+src/control/rl/     RL observation/reward, gymnasium environment, PPO training, RLController
 src/database/       SQLAlchemy models and repository (SQLite by default)
 src/prediction/     features, models, training, evaluation, model registry, online predictor
 src/evaluation/     trip metrics, fairness, window metrics, comparison reports
 models/prediction/  trained model metadata and reports (binaries git-ignored, reproducible)
+models/rl/          trained PPO policies (small, committed) with metadata and learning curves
 tests/              unit/, integration/ (TraCI), simulation/ (end-to-end)
 experiments/        run outputs (per-run folders git-ignored) and comparison summaries
-docs/               architecture, setup, experiments
+docs/               architecture, setup, ai, rl, experiments
 ```
 
 ## Data and claims

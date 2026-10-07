@@ -71,9 +71,19 @@ decisions), i.e. cycling at the 10 s minimum green, and later in training became
 are normalised, and the throughput weight was reduced from 0.5 to 0.2. `ppo_v1` is kept in
 `models/rl/` for the record and is not used in the comparison.
 
-## 5. Results
+## 5. Results (test week, details in `docs/experiments.md` section 4)
 
-See `docs/experiments.md` section 4.
+| Controller | Avg wait (s) | vs adaptive | PM peak wait | Incident windows wait | Worst dir wait |
+|---|---:|---:|---:|---:|---:|
+| adaptive | 6.44 | – | 8.54 | 14.07 | 7.18 |
+| predictive | 6.30 | −2.1 % | 8.23 | 11.81 | 7.66 |
+| rl (`ppo_v2`) | 6.77 | +5.2 % | 8.00 | 24.57 | 9.29 |
+| rl_pred (`ppo_pred_v1`) | 6.62 | +2.8 % | 7.94 | 23.25 | 8.74 |
+
+The learned policies are competitive in regular busy periods (best PM-peak and Friday results)
+but generalise poorly to strong, rare surges and are less fair across directions. Overall they
+do not beat the reactive adaptive controller in this setting. The two validation days
+over-estimated RL (they contained no surge and a heavy Friday).
 
 ## 6. Limitations
 

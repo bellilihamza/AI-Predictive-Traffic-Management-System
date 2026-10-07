@@ -1,0 +1,25 @@
+{
+  "split": "test",
+  "controllers": [
+    "fixed_tuned",
+    "adaptive",
+    "predictive",
+    "rl",
+    "rl_pred"
+  ],
+  "weights": null,
+  "horizons": null,
+  "model": "random_forest_v1",
+  "days": [
+    "2026-03-30",
+    "2026-03-31",
+    "2026-04-01",
+    "2026-04-02",
+    "2026-04-03",
+    "2026-04-04",
+    "2026-04-05"
+  ],
+  "demand_seed": 2026,
+  "sumo_seed": 101,
+  "workers": 4
+}

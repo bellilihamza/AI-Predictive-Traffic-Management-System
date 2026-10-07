@@ -27,6 +27,12 @@
    (`requirements-dev.txt` also installs `eclipse-sumo`, which bundles SUMO
    binaries; on Windows this is optional if SUMO is already installed.)
 
+Optional reinforcement-learning extras (milestone 3):
+
+```powershell
+pip install -r requirements-rl.txt   # gymnasium, stable-baselines3, torch (CPU build on Windows)
+```
+
 ## Linux / CI
 
 ```bash

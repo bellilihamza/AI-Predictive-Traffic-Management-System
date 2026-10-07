@@ -141,7 +141,22 @@ The controller interface did not change: `decide(state, prediction=None)`. The
 predictive controller receives a `TrafficPrediction`; all other controllers ignore it,
 and every controller still goes through the `SafetyLayer`.
 
+## Milestone 3 additions (optional RL layer)
+
+```text
+TrafficState (+ TrafficPrediction) ─► build_observation ─► PPO policy ─► KEEP / SWITCH ─► SafetyLayer ─► TraCI
+```
+
+| Module | Responsibility |
+|---|---|
+| `src/control/rl/observation.py` | Observation, reward, decision schedule, observation normaliser (shared by training and deployment; NumPy only). |
+| `src/control/rl/environment.py` | `SumoSignalEnv` (gymnasium): episodes on synthetic days, every action through the `SafetyLayer`. |
+| `src/control/rl/train.py` | PPO training (stable-baselines3), checkpoint selection on validation days, versioned output in `models/rl/`. |
+| `src/control/rl/agent.py` | `RLController`: loads a policy and plugs into the standard controller interface (`rl`, `rl_pred`). |
+
+RL dependencies are imported lazily, so the rest of the project runs without them (spec rule 7).
+
 ## Not in this milestone
 
-RL, YOLO / tracking, backend API, dashboard and multi-intersection networks are later
+YOLO / tracking, backend API, dashboard and multi-intersection networks are later
 milestones (see `PROJECT_SPEC.md` §88–92).

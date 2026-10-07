@@ -223,9 +223,84 @@ Ideas worth testing next (not done): use predicted *queue growth* rather than ar
 anticipation term relative to current pressure, make the fairness limit prediction-aware, evaluate
 more days/seeds with confidence intervals, and test heavier demand where congestion builds up.
 
+## 4. Milestone 3: reinforcement learning (PPO)
+
+Setup in `docs/rl.md`. Two policies, both trained on 1-hour windows of the training weeks
+(≈ 1,060 episodes, 300k decisions, 4 parallel SUMO environments) and selected on two
+validation days (Mon 2026-03-23, Fri 2026-03-27):
+
+| Policy | Observation | Training time | Selected checkpoint | Validation avg wait (2 days) |
+|---|---|---:|---:|---:|
+| `ppo_v2` (`rl`) | current state only | 23 min | 301k | 11.91 s |
+| `ppo_pred_v1` (`rl_pred`) | + 5-min arrival forecasts | 87 min | 300k | 10.93 s |
+| adaptive (reference, same days/seeds) | – | – | – | ≈ 12.8 s |
+
+(`ppo_v1`, the first attempt, collapsed to near-constant switching and is not compared;
+see `docs/rl.md` §4.)
+
+### 4.1 Test week (2026-03-30 … 04-05)
+
+Same days, demand and SUMO seeds as section 3. Full table:
+`experiments/day_evaluation/20261007-170357-test/summary.md`.
+
+| Controller | Avg wait (s) | Avg queue | Max queue | Travel time (s) | Stops/veh | Fairness | Worst dir wait (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| fixed_tuned | 10.67 | 4.37 | 32.9 | 65.96 | 1.02 | 0.91 | 15.46 |
+| adaptive | 6.44 | 2.57 | 21.3 | 59.70 | 0.81 | 0.99 | 7.18 |
+| predictive | **6.30** | **2.50** | 22.6 | **59.22** | **0.77** | 0.98 | 7.66 |
+| rl (`ppo_v2`) | 6.77 | 2.72 | 24.0 | 60.88 | 0.88 | 0.95 | 9.29 |
+| rl_pred (`ppo_pred_v1`) | 6.62 | 2.65 | 21.6 | 60.52 | 0.86 | 0.96 | 8.74 |
+
+| Window (avg wait, s) | adaptive | predictive | rl | rl_pred |
+|---|---:|---:|---:|---:|
+| AM peak 07:00–09:30 | 7.28 | 7.38 | 7.69 | 7.47 |
+| PM peak 16:00–19:00 | 8.54 | 8.23 | 8.00 | **7.94** |
+| Incident windows (3 days) | 14.07 | **11.81** | 24.57 | 23.25 |
+| Friday (whole day) | 8.44 | 8.26 | 7.92 | **7.70** |
+| Weekdays Mon–Thu (4 days) | 7.12 | **6.97** | 7.77 | 7.59 |
+
+Paired per day vs adaptive (negative = lower):
+
+| Controller | Avg wait | Days lower | Worst dir wait | PM peak wait | Incident wait |
+|---|---:|---:|---:|---:|---:|
+| predictive | −2.1 % | 5/7 | +6.7 % | −3.6 % | −16.1 % (3/3 lower) |
+| rl | +5.2 % | 2/7 | +29.4 % | −6.3 % | +74.6 % (0/3 lower) |
+| rl_pred | +2.8 % | 2/7 | +21.7 % | −7.1 % | +65.2 % (1/3 lower) |
+
+Incident windows per day (avg wait, s): north ×3.16 on 03-30: adaptive 11.3, predictive 7.4,
+rl 33.6, rl_pred 32.2; east ×2.84 on 03-31: 6.6 / 5.9 / 6.9 / 5.9; south ×3.42 on 04-01:
+24.4 / 22.2 / 33.3 / 31.6.
+
+### 4.2 What this shows
+
+* **RL does not beat the reactive adaptive controller overall** on the test week (+5.2 % wait
+  for `rl`, +2.8 % for `rl_pred`), and it is clearly behind the hand-designed predictive
+  controller. Both RL policies still beat the tuned fixed-time plan by a wide margin.
+* **RL wins where it saw a lot of training data**: busy evening peaks (−6 to −7 % wait) and the
+  Friday (−6 to −9 %), with smaller peak queues.
+* **RL fails on strong surges**: +65–75 % waiting in the incident windows, and up to 44-vehicle
+  queues on the south surge. Only 3 of the 21 training days contained a surge, so episodes
+  overlapping one were rare; the policy did not learn to react to a sudden one-sided overload,
+  which the adaptive rules handle by construction (queue pressure + max green).
+* **Fairness is weaker**: the worst-off direction waits 22–29 % longer than under adaptive.
+  The reward's starvation term only triggers after 90 s of red and does not otherwise reward
+  equal treatment.
+* **Forecasts help the agent slightly** (`rl_pred` ≤ `rl` on most metrics), consistent with
+  section 3, but do not close the gap.
+* **Validation was misleading**: on the two validation days RL looked ≈ 7–15 % better than
+  adaptive, on the test week it is worse. The validation days (one regular Monday, one heavy
+  Friday, no surges) favoured RL's strengths. Selecting checkpoints on two days is too little;
+  a full validation week (including surge days) should be used.
+* One training seed per policy, 7 test days: none of the differences is statistically
+  established.
+
+Ideas not tried: train on all days with surges oversampled, validate on the whole validation
+week, add a fairness term (e.g. max waiting across approaches) to the reward, constrain RL to
+adjust the adaptive controller rather than replace it (residual RL), several seeds per policy.
+
 ## Limitations
 
-* 3 seeds per scenario (sections 1–2) and 7 days per split (section 3); no confidence intervals or significance tests yet.
+* 3 seeds per scenario (sections 1–2), 7 days per split (sections 3–4), one training seed per RL policy; no confidence intervals or significance tests yet.
 * One isolated intersection, passenger cars only, no pedestrians, permissive left turns.
 * Synthetic demand: stationary rates inside each window (sections 1–2), smooth calendar profiles with independent noise (section 3).
 * The history used to train the model was collected under the adaptive controller.
