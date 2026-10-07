@@ -1,0 +1,149 @@
+# AI methodology: historical data and prediction (milestone 2)
+
+> Everything here is trained and evaluated on **synthetic / simulated** data
+> (SUMO). Nothing has been validated on real traffic.
+
+## 1. Synthetic history
+
+`scripts/generate_history.py` simulates whole days (06:00–22:00) and stores them
+in `datasets/traffic.db` (SQLite, git-ignored; `DATABASE_URL` overrides).
+
+**Demand** (`configs/demand_profiles.yaml`, `src/simulation/demand.py`):
+
+* Four day types with their own per-approach profiles: weekday (Mon–Thu), Friday, Saturday, Sunday.
+  Weekday mornings follow PROJECT_SPEC §2: north peaks around 07:35, east around 07:40,
+  west around 07:45, south stays light; Friday has a stronger east/west evening peak.
+* Profiles are piecewise linear between anchor times, scaled ×1.2, in 5-minute bins.
+* Noise per day: approach factor N(1, 0.08), whole-day time shift N(0, 5 min);
+  per bin: N(1, 0.10).
+* Incidents: with probability 0.3 per day, one approach gets a ×2–3.5 surge for
+  10–30 min at a random time (07:00–20:00). Incidents are random, not calendar-driven,
+  so a model cannot learn *when* they happen; they test reaction, not prediction.
+* Arrivals are Bernoulli per second (`probability` flows), seeded per day.
+
+Default dataset: 5 weeks starting Monday 2026-03-02, demand seed 2026, SUMO seed base 7,
+simulated under the **adaptive** controller (35 days, ~134k minute rows,
+≈ 200 s on 4 cores with the libsumo backend).
+
+**Storage** (`src/database/`, spec §18): `intersections`, `simulation_runs`,
+`traffic_observations` (one row per approach per minute), `traffic_predictions`,
+`signal_actions`, `events` (the injected incidents), `model_versions`. Every run is
+flagged `is_synthetic = true`; training refuses to mix real and synthetic rows.
+
+**Minute aggregation** (`src/traffic/aggregation.py`) turns the per-second
+`TrafficState` stream into rows with mean vehicle count, mean/max queue, density,
+speed, waiting time, stopped vehicles, summed arrivals and departures, and seconds of
+green. It is source-agnostic and is used both for storage and for online prediction.
+
+## 2. Features and targets
+
+`src/prediction/features.py`. With *t* = the last complete minute of one approach:
+
+| Group | Features |
+|---|---|
+| Calendar | day of week, is_weekend, is_friday, minute of day, sin/cos of time of day |
+| Approach | one-hot direction |
+| Recent demand | arrivals in minute t, sums over the last 5 and 15 min, 5-min trend (last 5 − previous 5) |
+| Recent state | vehicle count now / 5 / 15 min ago, queue now / mean of 5 min / 5 / 15 min ago, max queue over 5 min |
+| Signal | share of green in the last 5 min |
+| Neighbours | arrivals of the other three approaches and of the opposite approach (5 min) |
+
+Targets for horizons h ∈ {5, 15} min: arrivals in minutes t+1 … t+h, and vehicle
+count and queue during minute t+h.
+
+Leakage rules (unit-tested): features only use minutes ≤ t; lags and targets never
+cross a day boundary or a gap in the minutes; the online predictor calls the
+**same** feature function as training (a test replays a minute stream and checks
+the online forecast equals the offline one).
+
+## 3. Split (spec §76)
+
+Chronological by calendar date, whole days only:
+
+| Set | Dates | Rows |
+|---|---|---:|
+| Train | 2026-03-02 … 2026-03-22 (3 weeks) | 78,120 |
+| Validation | 2026-03-23 … 2026-03-29 (1 week) | 26,040 |
+| Test | 2026-03-30 … 2026-04-05 (1 week) | 26,040 |
+
+## 4. Models
+
+`src/prediction/models/baseline.py`, all with one `fit` / `predict` interface:
+
+* **persistence**: the next h minutes look like the last h minutes (current count/queue for levels);
+* **historical_average**: training mean per (day kind, approach, 15-min slot of day). Needs no recent
+  history, so it is also the online warm-up fallback;
+* **ridge**: standardised linear regression (α = 1);
+* **random_forest**: 100 trees, depth ≤ 14, min 5 samples per leaf, `random_state` 42.
+
+Selection: lowest validation *skill* = mean over the six targets of MAE / persistence MAE.
+The selected model is refitted on train + validation and saved as a new version
+(`models/prediction/<name>_v<N>/`, never overwritten; registered in `model_versions`).
+Binaries are git-ignored; `metadata.json` and `report.md` are committed. Training is
+deterministic, so `python -m src.prediction.train` on the same dataset recreates the model.
+
+MAPE is computed only where the actual value is ≥ 1 (spec §61): queues are below 1
+vehicle most of the time, so queue MAPE covers only ~14 % of the rows and is unstable.
+
+## 5. Prediction results (test week, `random_forest_v1`)
+
+Skill (lower is better, < 1 beats persistence), candidates fitted on the training weeks:
+
+| Model | Validation skill | Test skill |
+|---|---:|---:|
+| persistence | 1.000 | 1.000 |
+| historical_average | 0.834 | 0.947 |
+| ridge | 0.881 | 0.882 |
+| **random_forest** (selected) | **0.779** | **0.790** |
+
+Final random forest (train + validation) on the test week:
+
+| Target | MAE | RMSE | MAPE % | Mean actual |
+|---|---:|---:|---:|---:|
+| arrivals next 5 min | 5.11 | 6.92 | 21.3 | 30.2 |
+| arrivals next 15 min | 10.81 | 16.03 | 13.6 | 90.7 |
+| vehicle count at +5 min | 1.19 | 2.09 | 36.3 | 3.4 |
+| vehicle count at +15 min | 1.28 | 2.60 | 37.9 | 3.4 |
+| queue at +5 min | 0.38 | 0.81 | 50.0 | 0.66 |
+| queue at +15 min | 0.42 | 1.06 | 56.6 | 0.65 |
+
+Reading: arrival forecasts are useful (≈ 20 % lower error than persistence and better
+than the calendar average, because they combine recent demand with the calendar).
+Queue forecasts are weak in relative terms: queues are short at this intersection
+most of the day and change within seconds with the signal. Full per-model tables:
+`models/prediction/random_forest_v1/report.md`.
+
+Note the historical average got worse from validation (0.83) to test (0.95). A likely
+reason: the test week has three weekday incidents (surges it cannot know about), the
+validation week two on the weekend, when demand is lower; models with recent-history
+features partly adapt to surges.
+
+## 6. Online use
+
+`TrafficPredictor` (`src/prediction/inference.py`) aggregates the live stream into
+minutes, and after every completed minute forecasts all four approaches for 5 and
+15 minutes (≈ 60 ms per forecast for the random forest). Until 15 minutes of history
+exist it uses the historical-average fallback and flags the forecast `warmup`.
+The result is a `TrafficPrediction` (`src/traffic/prediction.py`): it carries no
+confidence value, because the models are not calibrated (spec §49).
+
+How the forecast is used by the controller and whether it helps control is
+documented in `docs/experiments.md`. A good prediction model does not
+automatically give a better controller (spec §77).
+
+## 7. Reproduce
+
+```powershell
+python scripts/generate_history.py --weeks 5 --start 2026-03-02 --workers 4
+python -m src.prediction.train
+```
+
+## 8. Limitations
+
+* Demand is synthetic, with smooth calendar profiles and independent noise; real
+  traffic has richer structure (weather, school holidays, events, correlated noise).
+* The history was collected under the adaptive controller, so queue and vehicle-count
+  features reflect that controller's behaviour.
+* One intersection, so the "neighbour" features are the other approaches of the same
+  junction, not upstream intersections (spec §24 multi-intersection is a later milestone).
+* LSTM/GRU models were deliberately deferred (tabular models first).
