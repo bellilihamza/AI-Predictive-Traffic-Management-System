@@ -19,28 +19,57 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 from src.config import PROJECT_ROOT, AppConfig, load_config, load_scenarios
 from src.control.adaptive import AdaptiveController
 from src.control.base import TrafficController
 from src.control.fixed import FixedTimeController
 from src.control.safety import SafetyLayer
+from src.control.webster import average_window_demand, critical_lane_flows, webster_plan
 from src.errors import ConfigurationError
 from src.evaluation.metrics import parse_tripinfo, trip_metrics
 from src.logging_config import setup_logging
 from src.simulation.sumo_client import SumoClient
 from src.simulation.traci_adapter import TraciAdapter
 from src.traffic.metrics import StepMetricsCollector
+from src.traffic.state import PhaseGroup
 
 logger = logging.getLogger(__name__)
 
-CONTROLLERS = ("fixed", "adaptive")
+CONTROLLERS = ("fixed", "fixed_tuned", "adaptive")
 
 
-def build_controller(name: str, cfg: AppConfig) -> TrafficController:
+def tuned_plan(cfg: AppConfig, approach_vph: Mapping[str, float]) -> dict[PhaseGroup, float]:
+    """Webster green times for the given expected demand."""
+    t = cfg.controllers.fixed_tuned
+    plan = webster_plan(
+        critical_lane_flows(approach_vph, t.lanes_per_approach),
+        saturation_flow=t.saturation_flow_per_lane,
+        lost_time_per_phase=cfg.signal.yellow + cfg.signal.all_red,
+        min_green=cfg.signal.min_green,
+        max_green=cfg.signal.max_green,
+        min_cycle=t.min_cycle,
+        max_cycle=t.max_cycle,
+        max_flow_ratio=t.max_flow_ratio,
+    )
+    return plan.greens
+
+
+def build_controller(name: str, cfg: AppConfig,
+                     demand_schedule: Sequence[tuple[float, Mapping[str, float]]] | None = None) -> TrafficController:
+    """Create a controller by name.
+
+    ``demand_schedule`` = [(start_sim_time, expected veh/h per approach), ...]
+    is only used by ``fixed_tuned``, which turns it into Webster plans.
+    """
     if name == "fixed":
         return FixedTimeController(cfg.controllers.fixed, cfg.signal)
+    if name == "fixed_tuned":
+        if not demand_schedule:
+            raise ConfigurationError("fixed_tuned needs the expected demand of the scenario")
+        schedule = [(start, tuned_plan(cfg, vph)) for start, vph in demand_schedule]
+        return FixedTimeController(cfg.controllers.fixed, cfg.signal, schedule=schedule, name="fixed_tuned")
     if name == "adaptive":
         return AdaptiveController(cfg.controllers.adaptive, cfg.signal)
     raise ConfigurationError(f"Unknown controller {name!r}; choose from {CONTROLLERS}")
@@ -86,7 +115,8 @@ def run_experiment(
     duration = float(duration or scenarios["scenarios"][scenario].get("duration")
                      or scenarios.get("defaults", {}).get("duration", 3600))
 
-    controller = build_controller(controller_name, cfg)
+    windows = scenarios["scenarios"][scenario]["windows"]
+    controller = build_controller(controller_name, cfg, [(0.0, average_window_demand(windows, 0.0, duration))])
     experiment_id = experiment_id or new_experiment_id()
     out_dir = (output_root or cfg.paths.experiments_dir) / controller_name / experiment_id
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -129,7 +159,8 @@ def run_experiment(
 
     logger.info("Experiment started", extra={"experiment_id": experiment_id, "controller": controller_name,
                                               "scenario": scenario, "seed": seed})
-    with SumoClient(sumo_args, gui=gui, sumo_home=cfg.sumo.home, port=cfg.sumo.port) as client:
+    with SumoClient(sumo_args, gui=gui, sumo_home=cfg.sumo.home, port=cfg.sumo.port,
+                    backend=cfg.sumo.backend) as client:
         adapter = TraciAdapter(client, cfg.intersection)
         adapter.initialise()
         adapter.apply_signal(safety.phase)

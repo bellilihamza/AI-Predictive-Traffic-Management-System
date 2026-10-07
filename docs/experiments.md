@@ -1,9 +1,11 @@
-# Experiments — milestone 1: fixed vs adaptive
+# Experiments
 
 > All data is **synthetic / simulated** (SUMO 1.27.1). These results describe this
 > simulated intersection only and say nothing yet about real-world traffic.
 
-## Protocol
+## 1. Milestone 1: fixed (30/30) vs adaptive
+
+### Protocol
 
 * Network: one 4-arm intersection, 300 m approaches, 2 lanes, 50 km/h (`sumo/networks/`).
 * Scenarios: `configs/scenarios.yaml` (6 scenarios, 3600 s demand period, random Bernoulli arrivals,
@@ -25,7 +27,7 @@ python scripts/compare_controllers.py --seeds 3
 Raw per-run numbers: `experiments/comparison/20261007-124347/runs.csv`;
 means: `summary.csv` / `summary.md` in the same folder.
 
-## Results (mean of 3 seeds)
+### Results (mean of 3 seeds)
 
 | Scenario | Controller | Avg wait (s) | Avg queue (veh) | Max queue (veh) | Travel time (s) | Stops/veh | Throughput (veh/h) | CO₂/veh (g) | Fairness (Jain) | Worst dir wait (s) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -57,7 +59,7 @@ Fairness = Jain's index over the four per-direction mean waiting times (1 = equa
 | abnormal | −47.6 % | −47.8 % | −6.7 % |
 | asymmetric | −52.4 % | −52.7 % | −9.2 % |
 
-## Observations
+### Observations
 
 * In every scenario the adaptive controller had lower average waiting time and queue length
   than the 30/30 fixed plan.
@@ -78,11 +80,55 @@ Fairness = Jain's index over the four per-direction mean waiting times (1 = equa
 * Throughput is essentially demand-limited in all scenarios except `evening_peak`, where fixed
   control could not serve all arriving demand within the hour.
 
+## 2. Fair baseline: Webster-tuned fixed time (`fixed_tuned`)
+
+The 30/30 baseline above is untuned. `fixed_tuned` computes a Webster plan
+(`src/control/webster.py`) from each scenario's *expected* (time-averaged) demand:
+saturation flow 1800 veh/h/lane, lost time = yellow + all-red per phase, cycle
+clamped to [40, 120] s, greens clamped to [10, 60] s. A fixed plan cannot know about
+the `abnormal` surge, so it uses that scenario's hour average.
+
+| Scenario | NS green (s) | EW green (s) |
+|---|---:|---:|
+| normal | 16.0 | 16.0 |
+| morning_peak | 18.3 | 13.7 |
+| evening_peak | 11.4 | 20.6 |
+| weekend | 14.5 | 17.5 |
+| abnormal | 20.0 | 12.0 |
+| asymmetric | 24.0 | 10.0 |
+
+Same seeds (1–3) and protocol as section 1. Simulations were run with the libsumo
+backend; it reproduces the TraCI numbers of section 1 exactly (and an integration test
+checks both backends produce identical states). Full tables:
+`experiments/comparison/20261007-131523/summary.md`.
+
+| Scenario | Avg wait fixed / tuned / adaptive (s) | Max queue fixed / tuned / adaptive (veh) | Fairness tuned / adaptive |
+|---|---|---|---|
+| normal | 9.26 / 5.54 / 3.99 | 7.0 / 5.3 / 4.7 | 0.998 / 0.993 |
+| morning_peak | 11.06 / 8.25 / 6.24 | 15.3 / 15.3 / 13.3 | 0.898 / 0.986 |
+| evening_peak | 85.09 / 17.88 / 12.99 | 64.0 / 21.3 / 16.3 | 0.886 / 0.984 |
+| weekend | 9.09 / 5.76 / 3.23 | 5.0 / 3.7 / 2.7 | 0.948 / 0.976 |
+| abnormal | 9.82 / 5.76 / 5.14 | 15.0 / 9.3 / 14.0 | 0.907 / 0.928 |
+| asymmetric | 10.42 / 5.10 / 4.96 | 15.3 / 8.7 / 13.3 | 0.766 / 0.964 |
+
+Adaptive vs **tuned** fixed (% change in average wait): normal −28.0 %, morning_peak −24.4 %,
+evening_peak −27.3 %, weekend −43.9 %, abnormal −10.7 %, asymmetric −2.8 %.
+
+Observations:
+
+* Tuning the fixed plan removes most of the apparent advantage seen in section 1
+  (evening_peak: −85 % vs untuned, −27 % vs tuned). **`fixed_tuned` is the baseline used from now on.**
+* In `asymmetric` and `abnormal` the adaptive controller is roughly on par with the tuned plan on
+  average wait, slightly worse on travel time (+1.3 %, +0.2 %) and clearly **worse on maximum queue**
+  (13.3 vs 8.7 and 14.0 vs 9.3 vehicles). Reacting only to the current state lets the dominant
+  approach's queue grow before switching.
+* Webster plans are less fair across directions (Jain 0.77–0.95) because they deliberately give
+  minor approaches short greens; the adaptive controller keeps per-direction waits more even.
+
 ## Limitations
 
 * 3 seeds per scenario, no confidence intervals or significance tests yet.
 * One isolated intersection, passenger cars only, no pedestrians, permissive left turns.
 * Synthetic demand with stationary rates inside each window.
-* Adaptive weights and fixed-time splits are not tuned; a tuned fixed plan is a fairer baseline
-  and should be added before drawing conclusions about predictive control.
+* Adaptive weights are not tuned. The 30/30 fixed plan of section 1 is untuned; section 2 adds a Webster-tuned baseline.
 * SUMO is a simulation and does not perfectly represent real driver behaviour.

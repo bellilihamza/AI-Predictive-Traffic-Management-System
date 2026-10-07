@@ -57,17 +57,44 @@ def test_phase_strings_cover_all_directions(adapter):
         assert (a in "Gg") != (b in "Gg")
 
 
-def test_throughput_counts_departures(adapter):
+def test_throughput_and_arrivals_balance(adapter):
     adapter.apply_signal(SignalPhase.NS_GREEN)
-    total = 0
+    departed = arrived = 0
     for _ in range(300):
         adapter.client.step()
-        state = adapter.get_traffic_state()
-        total += sum(d.throughput for d in state.intersection().directions.values())
-    assert total > 0
+        inter = adapter.get_traffic_state().intersection()
+        departed += sum(d.throughput for d in inter.directions.values())
+        arrived += sum(d.arrivals for d in inter.directions.values())
+    on_approaches = sum(d.vehicle_count for d in inter.directions.values())
+    assert departed > 0
+    # Every vehicle that arrived either left again or is still on an approach.
+    assert arrived == departed + on_approaches
 
 
-def test_closed_client_raises():
-    client = SumoClient(["-c", str(SUMOCFG)])
+def _state_after(backend: str, steps: int = 200) -> dict:
+    cfg = load_config(env={})
+    with SumoClient(["-c", str(SUMOCFG), "--seed", "3", "--no-step-log", "true", "--no-warnings", "true"],
+                    backend=backend) as client:
+        a = TraciAdapter(client, cfg.intersection)
+        a.initialise()
+        for _ in range(steps):
+            client.step()
+        return a.get_traffic_state().to_dict()
+
+
+def test_traci_and_libsumo_backends_agree():
+    from src.simulation.sumo_client import libsumo_available
+
+    if not libsumo_available():
+        pytest.skip("libsumo not installed")
+    assert _state_after("traci") == _state_after("libsumo")
+
+
+def test_gui_requires_traci_backend():
+    from src.simulation.sumo_client import resolve_backend
+
+    assert resolve_backend("auto", gui=True) == "traci"
     with pytest.raises(SumoConnectionError):
-        client.step()
+        resolve_backend("libsumo", gui=True)
+    with pytest.raises(SumoConnectionError):
+        resolve_backend("carrier-pigeon", gui=False)

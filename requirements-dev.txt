@@ -2,3 +2,5 @@
 pytest>=8.0
 # Bundles the SUMO binaries (sumo, sumo-gui, netconvert). Optional on Windows if SUMO is installed.
 eclipse-sumo>=1.20
+# In-process SUMO backend (~20x faster headless runs). Optional; falls back to traci.
+libsumo>=1.20

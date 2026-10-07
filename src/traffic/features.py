@@ -40,3 +40,8 @@ def count_stopped(speeds_ms: Iterable[float], threshold_ms: float = 0.1) -> int:
 def departed_vehicles(previous_ids: set[str], current_ids: set[str]) -> int:
     """Vehicles present on the approach last observation but gone now = throughput."""
     return len(previous_ids - current_ids)
+
+
+def arrived_vehicles(previous_ids: set[str], current_ids: set[str]) -> int:
+    """Vehicles on the approach now that were not there last observation = arrivals."""
+    return len(current_ids - previous_ids)

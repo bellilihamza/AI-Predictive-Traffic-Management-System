@@ -67,7 +67,7 @@ class TraciAdapter:
                 continue
             in_lane, out_lane, _via = link_group[0]
             turn = "s"
-            for link in conn.lane.getLinks(in_lane, extended=True):
+            for link in conn.lane.getLinks(in_lane):
                 if link[0] == out_lane:
                     turn = link[6]
                     break
@@ -161,6 +161,7 @@ class TraciAdapter:
                 waiting_time=features.mean_or_zero(waits),
                 stopped_vehicles=features.count_stopped(speeds, self.cfg.stopped_speed_threshold_ms),
                 throughput=features.departed_vehicles(self._prev_ids[direction], current_ids),
+                arrivals=features.arrived_vehicles(self._prev_ids[direction], current_ids),
                 time_since_green=0.0 if direction in served else now - self._last_green[direction],
             )
             self._prev_ids[direction] = current_ids

@@ -24,6 +24,7 @@ SCENARIOS_CONFIG_PATH = PROJECT_ROOT / "configs" / "scenarios.yaml"
 @dataclass(frozen=True)
 class SumoConfig:
     home: str = ""
+    backend: str = "auto"  # auto | traci | libsumo
     step_length: float = 1.0
     port: int | None = None
     extra_args: tuple[str, ...] = ()
@@ -71,6 +72,18 @@ class FixedControllerConfig:
 
 
 @dataclass(frozen=True)
+class FixedTunedControllerConfig:
+    """Webster time-of-day plans computed from expected demand."""
+
+    saturation_flow_per_lane: float = 1800.0
+    lanes_per_approach: int = 2
+    min_cycle: float = 40.0
+    max_cycle: float = 120.0
+    max_flow_ratio: float = 0.9
+    plan_interval: float = 3600.0  # seconds between time-of-day plans on full-day runs
+
+
+@dataclass(frozen=True)
 class AdaptiveControllerConfig:
     queue_weight: float = 1.0
     wait_weight: float = 0.1
@@ -82,6 +95,7 @@ class AdaptiveControllerConfig:
 @dataclass(frozen=True)
 class ControllersConfig:
     fixed: FixedControllerConfig = field(default_factory=FixedControllerConfig)
+    fixed_tuned: FixedTunedControllerConfig = field(default_factory=FixedTunedControllerConfig)
     adaptive: AdaptiveControllerConfig = field(default_factory=AdaptiveControllerConfig)
 
 
@@ -103,6 +117,7 @@ class AppConfig:
 ENV_OVERRIDES: dict[str, tuple[str, str, type]] = {
     "SUMO_HOME": ("sumo", "home", str),
     "SUMO_STEP_LENGTH": ("sumo", "step_length", float),
+    "SUMO_BACKEND": ("sumo", "backend", str),
     "MIN_GREEN": ("signal", "min_green", float),
     "MAX_GREEN": ("signal", "max_green", float),
     "YELLOW_TIME": ("signal", "yellow", float),
@@ -136,6 +151,7 @@ def load_config(path: str | Path | None = None, env: Mapping[str, str] | None = 
         return AppConfig(
             sumo=SumoConfig(
                 home=sumo_raw.get("home") or "",
+                backend=sumo_raw.get("backend", "auto"),
                 step_length=float(sumo_raw.get("step_length", 1.0)),
                 port=sumo_raw.get("port"),
                 extra_args=tuple(sumo_raw.get("extra_args") or ()),
@@ -147,6 +163,7 @@ def load_config(path: str | Path | None = None, env: Mapping[str, str] | None = 
             signal=SignalConfig(**(raw.get("signal") or {})),
             controllers=ControllersConfig(
                 fixed=FixedControllerConfig(**(controllers_raw.get("fixed") or {})),
+                fixed_tuned=FixedTunedControllerConfig(**(controllers_raw.get("fixed_tuned") or {})),
                 adaptive=AdaptiveControllerConfig(**(controllers_raw.get("adaptive") or {})),
             ),
             log_level=(raw.get("logging") or {}).get("level", "INFO"),

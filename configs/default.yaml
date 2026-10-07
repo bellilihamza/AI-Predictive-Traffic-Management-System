@@ -5,6 +5,9 @@
 sumo:
   # Leave empty to auto-detect (SUMO_HOME env var -> PATH -> `eclipse-sumo` pip package).
   home: ""
+  # auto = libsumo (in-process, ~20x faster) for headless runs when installed, traci otherwise.
+  # The GUI always uses traci.
+  backend: auto
   step_length: 1.0          # seconds per simulation step
   port: null                # null = let TraCI pick a free port
   extra_args: []            # appended verbatim to the sumo command line
@@ -38,6 +41,14 @@ controllers:
   fixed:
     ns_green: 30
     ew_green: 30
+  fixed_tuned:
+    # Webster plans from the expected demand (a fair fixed-time baseline).
+    saturation_flow_per_lane: 1800   # veh/h of green per lane
+    lanes_per_approach: 2
+    min_cycle: 40
+    max_cycle: 120
+    max_flow_ratio: 0.9              # sum of flow ratios treated as oversaturated
+    plan_interval: 3600              # one plan per hour on full-day runs
   adaptive:
     # Pressure of a phase group = sum over its approaches of
     #   queue_weight * queue_length + wait_weight * waiting_time + density_weight * density

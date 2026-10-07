@@ -78,7 +78,8 @@ class DirectionState:
     Units: counts are vehicles, ``average_speed`` is km/h, times are seconds,
     ``density`` is normalised to [0, 1]. ``throughput`` is the number of
     vehicles that left the approach (crossed the stop line) since the previous
-    observation. ``time_since_green`` is how long the approach has been
+    observation; ``arrivals`` is the number that entered it (demand, largely
+    independent of the signal controller). ``time_since_green`` is how long the approach has been
     without green (0 while it is green).
     """
 
@@ -90,9 +91,10 @@ class DirectionState:
     stopped_vehicles: int = 0
     throughput: int = 0
     time_since_green: float = 0.0
+    arrivals: int = 0
 
     def __post_init__(self) -> None:
-        for name in ("vehicle_count", "queue_length", "stopped_vehicles", "throughput"):
+        for name in ("vehicle_count", "queue_length", "stopped_vehicles", "throughput", "arrivals"):
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                 raise InvalidTrafficStateError(f"{name} must be a non-negative int, got {value!r}")
@@ -116,6 +118,7 @@ class DirectionState:
             "waiting_time": round(self.waiting_time, 2),
             "stopped_vehicles": self.stopped_vehicles,
             "throughput": self.throughput,
+            "arrivals": self.arrivals,
             "time_since_green": round(self.time_since_green, 2),
         }
 

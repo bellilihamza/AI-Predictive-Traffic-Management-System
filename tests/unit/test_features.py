@@ -30,3 +30,7 @@ def test_count_stopped_and_mean():
 
 def test_departed_vehicles_counts_ids_that_left():
     assert features.departed_vehicles({"a", "b", "c"}, {"b", "d"}) == 2
+
+
+def test_arrived_vehicles_counts_new_ids():
+    assert features.arrived_vehicles({"a", "b"}, {"b", "c", "d"}) == 2

@@ -31,6 +31,7 @@ class StepMetricsCollector:
             row[f"{d.value}_speed_kmh"] = round(ds.average_speed, 2)
             row[f"{d.value}_wait"] = round(ds.waiting_time, 2)
             row[f"{d.value}_throughput"] = ds.throughput
+            row[f"{d.value}_arrivals"] = ds.arrivals
         row["total_queue"] = total_queue
         self.rows.append(row)
 

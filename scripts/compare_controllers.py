@@ -63,13 +63,17 @@ def main() -> None:
     md = [f"# Controller comparison ({datetime.now():%Y-%m-%d})", "",
           "SYNTHETIC / SIMULATED data (SUMO). Mean over seeds " + ", ".join(str(s) for s in range(1, args.seeds + 1)) + ".", "",
           to_markdown(summary)]
-    if {"fixed", "adaptive"} <= set(args.controllers):
-        md += ["### Adaptive vs fixed (% change, negative = lower)", "",
-               "| Scenario | Avg wait | Avg queue | Travel time |", "|---|---:|---:|---:|"]
-        changes = {m: relative_change(summary, "fixed", "adaptive", m)
-                   for m in ("avg_waiting_time", "avg_queue_length", "avg_travel_time")}
-        for scenario in scenarios:
-            md.append(f"| {scenario} | " + " | ".join(f"{changes[m][scenario]:+.1f}%" for m in changes) + " |")
+    baselines = [b for b in ("fixed", "fixed_tuned") if b in args.controllers]
+    candidates = [c for c in args.controllers if c not in ("fixed", "fixed_tuned")]
+    for baseline in baselines:
+        for candidate in candidates:
+            md += [f"### {candidate} vs {baseline} (% change, negative = lower)", "",
+                   "| Scenario | Avg wait | Avg queue | Travel time |", "|---|---:|---:|---:|"]
+            changes = {m: relative_change(summary, baseline, candidate, m)
+                       for m in ("avg_waiting_time", "avg_queue_length", "avg_travel_time")}
+            for scenario in scenarios:
+                md.append(f"| {scenario} | " + " | ".join(f"{changes[m][scenario]:+.1f}%" for m in changes) + " |")
+            md.append("")
     (out / "summary.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md))
     print(f"\nResults written to {out}")
