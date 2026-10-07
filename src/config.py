@@ -8,7 +8,7 @@ elsewhere in the project (spec rule 8).
 from __future__ import annotations
 
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -46,6 +46,68 @@ class IntersectionConfig:
     )
     vehicle_spacing_m: float = 7.5
     stopped_speed_threshold_ms: float = 0.1
+
+
+@dataclass(frozen=True)
+class EntryConfig:
+    """An external entry/exit arm of a network (where demand enters and leaves)."""
+
+    junction: str
+    direction: str
+    in_edge: str
+    out_edge: str
+
+
+@dataclass(frozen=True)
+class NetworkConfig:
+    """One or more signalised intersections that share a SUMO network.
+
+    ``single`` is built from the top-level ``intersection`` section; other
+    networks come from ``configs/networks/<name>.yaml``.
+    """
+
+    name: str
+    net_file: Path
+    intersections: tuple[IntersectionConfig, ...]
+    signal_program: Path
+    node_file: str = "intersection.nod.xml"
+    edge_file: str = "intersection.edg.xml"
+    entries: Mapping[str, EntryConfig] = field(default_factory=dict)
+    link_length_m: float = 300.0
+
+    def __post_init__(self) -> None:
+        if not self.intersections:
+            raise ConfigurationError(f"Network {self.name} has no intersections")
+        ids = [i.id for i in self.intersections]
+        if len(set(ids)) != len(ids):
+            raise ConfigurationError(f"Duplicate intersection ids in network {self.name}: {ids}")
+
+    @property
+    def ids(self) -> list[str]:
+        return [i.id for i in self.intersections]
+
+    def intersection(self, intersection_id: str) -> IntersectionConfig:
+        for i in self.intersections:
+            if i.id == intersection_id:
+                return i
+        raise KeyError(intersection_id)
+
+    def upstream(self, intersection_id: str, direction: str) -> str | None:
+        """Junction that feeds this approach (internal link), or None for an external arm.
+
+        Edge ids are "<from>_<to>", so an approach edge whose origin is another
+        intersection of this network is an internal link from that intersection.
+        """
+        edge = self.intersection(intersection_id).approaches[direction]
+        origin = edge.rsplit("_", 1)[0]
+        return origin if origin in self.ids and origin != intersection_id else None
+
+    def downstream_direction(self, from_id: str, to_id: str) -> str | None:
+        """Approach of ``to_id`` that receives traffic leaving ``from_id`` (None if not neighbours)."""
+        for direction in self.intersection(to_id).approaches:
+            if self.upstream(to_id, direction) == from_id:
+                return direction
+        return None
 
 
 @dataclass(frozen=True)
@@ -172,6 +234,27 @@ class AppConfig:
     rl: RLConfig = field(default_factory=RLConfig)
     dashboard: DashboardConfig = field(default_factory=DashboardConfig)
     log_level: str = "INFO"
+    network: NetworkConfig | None = None
+
+    @property
+    def net(self) -> NetworkConfig:
+        """The active network (the single intersection unless :meth:`with_network` was used)."""
+        if self.network is not None:
+            return self.network
+        return NetworkConfig("single", self.paths.network, (self.intersection,),
+                             PROJECT_ROOT / "sumo/traffic_lights/signal_program.add.xml")
+
+    @property
+    def intersections(self) -> tuple[IntersectionConfig, ...]:
+        return self.net.intersections
+
+    def with_network(self, name: str | None) -> "AppConfig":
+        """Copy of this config running on another network ("single" or a configs/networks/<name>.yaml)."""
+        if name in (None, "", "single"):
+            return self
+        network = load_network(name, self.intersection)
+        return replace(self, network=network, intersection=network.intersections[0],
+                       paths=replace(self.paths, network=network.net_file))
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-serialisable view, used to record experiment parameters."""
@@ -265,6 +348,43 @@ def _dashboard_config(raw: dict[str, Any]) -> DashboardConfig:
     if "cors_origins" in raw:
         raw["cors_origins"] = tuple(raw["cors_origins"])
     return DashboardConfig(**raw)
+
+
+NETWORKS_DIR = PROJECT_ROOT / "configs" / "networks"
+
+
+def available_networks() -> list[str]:
+    return ["single"] + sorted(p.stem for p in NETWORKS_DIR.glob("*.yaml"))
+
+
+def load_network(name: str, template: IntersectionConfig | None = None) -> NetworkConfig:
+    """Network definition from configs/networks/<name>.yaml.
+
+    Per-intersection settings not given in the file (vehicle spacing, stopped
+    speed threshold) are taken from ``template`` (the main config's intersection).
+    """
+    path = NETWORKS_DIR / f"{name}.yaml"
+    if not path.is_file():
+        raise ConfigurationError(f"Unknown network {name!r}; available: {available_networks()}")
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    template = template or IntersectionConfig()
+    try:
+        intersections = tuple(
+            IntersectionConfig(**{"vehicle_spacing_m": template.vehicle_spacing_m,
+                                  "stopped_speed_threshold_ms": template.stopped_speed_threshold_ms, **i})
+            for i in raw["intersections"])
+        return NetworkConfig(
+            name=raw.get("name", name),
+            net_file=_resolve(raw["net_file"]),
+            intersections=intersections,
+            signal_program=_resolve(raw["signal_program"]),
+            node_file=raw.get("node_file", f"{name}.nod.xml"),
+            edge_file=raw.get("edge_file", f"{name}.edg.xml"),
+            entries={k: EntryConfig(**v) for k, v in (raw.get("entries") or {}).items()},
+            link_length_m=float(raw.get("link_length_m", 300.0)),
+        )
+    except (KeyError, TypeError) as exc:
+        raise ConfigurationError(f"Invalid network file {path}: {exc}") from exc
 
 
 def load_scenarios(path: str | Path | None = None) -> dict[str, Any]:

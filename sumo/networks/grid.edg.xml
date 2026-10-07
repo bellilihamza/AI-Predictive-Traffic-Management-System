@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Two lanes per direction, 50 km/h. Edge "X_Y" runs from node X to node Y. -->
+<edges xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/edges_file.xsd">
+    <edge id="nA_A" from="nA" to="A" numLanes="2" speed="13.89"/>
+    <edge id="A_nA" from="A" to="nA" numLanes="2" speed="13.89"/>
+    <edge id="wA_A" from="wA" to="A" numLanes="2" speed="13.89"/>
+    <edge id="A_wA" from="A" to="wA" numLanes="2" speed="13.89"/>
+    <edge id="nB_B" from="nB" to="B" numLanes="2" speed="13.89"/>
+    <edge id="B_nB" from="B" to="nB" numLanes="2" speed="13.89"/>
+    <edge id="eB_B" from="eB" to="B" numLanes="2" speed="13.89"/>
+    <edge id="B_eB" from="B" to="eB" numLanes="2" speed="13.89"/>
+    <edge id="wC_C" from="wC" to="C" numLanes="2" speed="13.89"/>
+    <edge id="C_wC" from="C" to="wC" numLanes="2" speed="13.89"/>
+    <edge id="sC_C" from="sC" to="C" numLanes="2" speed="13.89"/>
+    <edge id="C_sC" from="C" to="sC" numLanes="2" speed="13.89"/>
+    <edge id="eD_D" from="eD" to="D" numLanes="2" speed="13.89"/>
+    <edge id="D_eD" from="D" to="eD" numLanes="2" speed="13.89"/>
+    <edge id="sD_D" from="sD" to="D" numLanes="2" speed="13.89"/>
+    <edge id="D_sD" from="D" to="sD" numLanes="2" speed="13.89"/>
+    <edge id="A_B" from="A" to="B" numLanes="2" speed="13.89"/>
+    <edge id="B_A" from="B" to="A" numLanes="2" speed="13.89"/>
+    <edge id="A_C" from="A" to="C" numLanes="2" speed="13.89"/>
+    <edge id="C_A" from="C" to="A" numLanes="2" speed="13.89"/>
+    <edge id="B_D" from="B" to="D" numLanes="2" speed="13.89"/>
+    <edge id="D_B" from="D" to="B" numLanes="2" speed="13.89"/>
+    <edge id="C_D" from="C" to="D" numLanes="2" speed="13.89"/>
+    <edge id="D_C" from="D" to="C" numLanes="2" speed="13.89"/>
+</edges>

@@ -98,3 +98,23 @@ def test_gui_requires_traci_backend():
         resolve_backend("libsumo", gui=True)
     with pytest.raises(SumoConnectionError):
         resolve_backend("carrier-pigeon", gui=False)
+
+
+def test_grid_network_has_four_controllable_junctions():
+    """Every grid junction maps all its links to a configured approach, in one SUMO run."""
+    cfg = load_config(env={}).with_network("grid")
+    net = cfg.net
+    cmd = ["-n", str(net.net_file), "-a", str(net.signal_program), "--no-step-log", "true", "--no-warnings", "true",
+           "--end", "100"]
+    with SumoClient(cmd) as client:
+        adapters = []
+        for inter in net.intersections:
+            a = TraciAdapter(client, inter)
+            a.initialise()
+            adapters.append(a)
+        for a, phase in zip(adapters, (SignalPhase.NS_GREEN, SignalPhase.EW_GREEN, SignalPhase.NS_GREEN, SignalPhase.EW_GREEN)):
+            a.apply_signal(phase)
+        client.step()
+        for a, phase in zip(adapters, (SignalPhase.NS_GREEN, SignalPhase.EW_GREEN, SignalPhase.NS_GREEN, SignalPhase.EW_GREEN)):
+            assert a.current_phase() is phase
+            assert set(a.get_traffic_state().intersection(a.cfg.id).directions) == set(Direction)

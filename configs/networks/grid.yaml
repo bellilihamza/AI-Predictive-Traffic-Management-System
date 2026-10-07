@@ -1,0 +1,42 @@
+# 2x2 grid network (spec sections 24, 41, 67). SYNTHETIC / SIMULATED.
+#
+#        nA        nB
+#         |         |
+#   wA -- A ------- B -- eB
+#         |         |
+#   wC -- C ------- D -- eD
+#         |         |
+#        sC        sD
+#
+# Junctions are 300 m apart; external arms are 300 m long. Edge "X_Y" runs from X to Y.
+# Approach = where vehicles come FROM (same convention as the single intersection).
+name: grid
+net_file: sumo/networks/grid.net.xml
+node_file: grid.nod.xml
+edge_file: grid.edg.xml
+signal_program: sumo/traffic_lights/grid_signal_program.add.xml
+intersections:
+  - id: A
+    tls_id: A
+    approaches: {north: nA_A, south: C_A, east: B_A, west: wA_A}
+  - id: B
+    tls_id: B
+    approaches: {north: nB_B, south: D_B, east: eB_B, west: A_B}
+  - id: C
+    tls_id: C
+    approaches: {north: A_C, south: sC_C, east: D_C, west: wC_C}
+  - id: D
+    tls_id: D
+    approaches: {north: B_D, south: sD_D, east: eD_D, west: C_D}
+# External entries: where demand enters (edge into the network) and leaves (edge out of it).
+# `direction` is the approach this entry feeds at its junction.
+entries:
+  nA: {junction: A, direction: north, in_edge: nA_A, out_edge: A_nA}
+  wA: {junction: A, direction: west,  in_edge: wA_A, out_edge: A_wA}
+  nB: {junction: B, direction: north, in_edge: nB_B, out_edge: B_nB}
+  eB: {junction: B, direction: east,  in_edge: eB_B, out_edge: B_eB}
+  wC: {junction: C, direction: west,  in_edge: wC_C, out_edge: C_wC}
+  sC: {junction: C, direction: south, in_edge: sC_C, out_edge: C_sC}
+  eD: {junction: D, direction: east,  in_edge: eD_D, out_edge: D_eD}
+  sD: {junction: D, direction: south, in_edge: sD_D, out_edge: D_sD}
+link_length_m: 300
