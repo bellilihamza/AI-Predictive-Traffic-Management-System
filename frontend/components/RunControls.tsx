@@ -1,0 +1,153 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { api, CONTROLLER_LABEL, RunStatus, SimulationOptions } from "@/lib/api";
+
+const SPEEDS = [1, 5, 10, 30, 60, 0];
+
+export function RunControls({ status, onStatus }: { status: RunStatus | null; onStatus: (s: RunStatus) => void }) {
+  const [options, setOptions] = useState<SimulationOptions | null>(null);
+  const [source, setSource] = useState<"scenario" | "day">("day");
+  const [scenario, setScenario] = useState("morning_peak");
+  const [day, setDay] = useState("");
+  const [startTime, setStartTime] = useState("07:15");
+  const [controller, setController] = useState("adaptive");
+  const [speed, setSpeed] = useState(10);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api
+      .options()
+      .then((o) => {
+        setOptions(o);
+        onStatus(o.status);
+        const test = o.days.find((d) => d.split === "test") ?? o.days[o.days.length - 1];
+        if (test) setDay(test.date);
+        if (!o.days.length) setSource("scenario");
+      })
+      .catch((e) => setError(`Cannot reach the API: ${e.message}. Start it with: uvicorn backend.app.main:app`));
+  }, [onStatus]);
+
+  const running = status?.status === "running" || status?.status === "starting";
+
+  async function act(fn: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const start = () =>
+    act(async () => {
+      const body =
+        source === "scenario"
+          ? { controller, scenario, speed, seed: 42 }
+          : { controller, day, start_time: startTime, speed, seed: 42 };
+      onStatus(await api.run(body));
+    });
+
+  const label = "block text-xs text-muted mb-1";
+  const input = "w-full rounded-md border border-line bg-surface px-2 py-1.5 text-sm";
+
+  return (
+    <section className="card p-4" aria-label="Simulation controls">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
+        <div>
+          <label className={label} htmlFor="source">Traffic</label>
+          <select id="source" className={input} value={source} onChange={(e) => setSource(e.target.value as "scenario" | "day")}>
+            <option value="day">Synthetic day</option>
+            <option value="scenario">Scenario</option>
+          </select>
+        </div>
+        {source === "day" ? (
+          <>
+            <div>
+              <label className={label} htmlFor="day">Day</label>
+              <select id="day" className={input} value={day} onChange={(e) => setDay(e.target.value)}>
+                {options?.days.map((d) => (
+                  <option key={d.date} value={d.date}>
+                    {d.date} · {d.day_type} · {d.split}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={label} htmlFor="start">Start at</label>
+              <input id="start" type="time" min="06:00" max="21:59" className={input} value={startTime}
+                     onChange={(e) => setStartTime(e.target.value)} />
+            </div>
+          </>
+        ) : (
+          <div className="col-span-2">
+            <label className={label} htmlFor="scenario">Scenario</label>
+            <select id="scenario" className={input} value={scenario} onChange={(e) => setScenario(e.target.value)}>
+              {options?.scenarios.map((s) => (
+                <option key={s.name} value={s.name}>{s.name} — {s.description}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div>
+          <label className={label} htmlFor="controller">Controller</label>
+          <select id="controller" className={input} value={controller} onChange={(e) => setController(e.target.value)}>
+            {options?.controllers.map((c) => (
+              <option key={c.name} value={c.name} disabled={!c.available} title={c.reason}>
+                {CONTROLLER_LABEL[c.name] ?? c.name}{c.available ? "" : " (unavailable)"}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={label} htmlFor="speed">Speed</label>
+          <select id="speed" className={input} value={speed}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setSpeed(v);
+                    if (running) act(() => api.speed(v));
+                  }}>
+            {SPEEDS.map((s) => <option key={s} value={s}>{s === 0 ? "max" : `${s}×`}</option>)}
+          </select>
+        </div>
+        <div className="flex items-end gap-2">
+          {running ? (
+            <>
+              <button className="flex-1 rounded-md border border-line px-3 py-1.5 text-sm hover:bg-surface-2"
+                      disabled={busy} onClick={() => act(async () => { await api.activate(controller); })}
+                      title="Hand the running simulation to the selected controller (safety layer keeps phase timing)">
+                Switch
+              </button>
+              <button className="flex-1 rounded-md bg-ink px-3 py-1.5 text-sm text-page" disabled={busy}
+                      onClick={() => act(async () => onStatus(await api.stop()))}>
+                Stop
+              </button>
+            </>
+          ) : (
+            <button className="w-full rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                    disabled={busy || !options} onClick={start}>
+              Start
+            </button>
+          )}
+        </div>
+      </div>
+      <p className="mt-3 text-xs text-ink-2" role="status">
+        {status ? (
+          <>
+            Status: <strong>{status.status}</strong>
+            {status.source ? ` · ${status.source}` : ""}
+            {status.controller ? ` · ${CONTROLLER_LABEL[status.controller] ?? status.controller}` : ""}
+            {status.prediction_model ? ` · forecasts: ${status.prediction_model}` : ""}
+          </>
+        ) : "Status: unknown"}
+      </p>
+      {(error || status?.error) && (
+        <p className="mt-2 text-sm" style={{ color: "var(--critical)" }} role="alert">⚠ {error ?? status?.error}</p>
+      )}
+    </section>
+  );
+}

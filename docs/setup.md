@@ -33,6 +33,13 @@ Optional reinforcement-learning extras (milestone 3):
 pip install -r requirements-rl.txt   # gymnasium, stable-baselines3, torch (CPU build on Windows)
 ```
 
+Dashboard (needs Node.js 20+):
+
+```powershell
+uvicorn backend.app.main:app --port 8000     # terminal 1, repository root
+cd frontend; npm install; npm run dev        # terminal 2 -> http://localhost:3000
+```
+
 ## Linux / CI
 
 ```bash

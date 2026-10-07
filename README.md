@@ -4,7 +4,7 @@ An AI traffic-light system that learns historical traffic patterns, predicts
 congestion and adjusts signal timing proactively, within safety and fairness
 constraints. The full specification is in [`PROJECT_SPEC.md`](PROJECT_SPEC.md).
 
-The project is built in milestones (spec §88–92). **Current status: milestone 3 complete.**
+The project is built in milestones (spec §88–92). **Current status: milestones 1–3 complete, plus the dashboard and API from milestone 5.**
 
 | Milestone | Content | Status |
 |---|---|---|
@@ -12,7 +12,7 @@ The project is built in milestones (spec §88–92). **Current status: milestone
 | 2 | Tuned fixed baseline + synthetic history (SQLite) + prediction models + predictive controller | ✅ done |
 | 3 | PPO controllers (`rl`, `rl_pred`) behind the safety layer + comparison | ✅ done |
 | 4 | YOLO + tracking → `TrafficState` from video | not started |
-| 5 | Dashboard + multi-intersection + advanced prediction | not started |
+| 5 | Dashboard + API ✅ · multi-intersection, advanced prediction: not started | partly done |
 
 ## Quick start
 
@@ -28,6 +28,10 @@ python -m src.simulation.scenario_runner --controller adaptive --scenario mornin
 
 # Run the tests
 python -m pytest
+
+# Dashboard: API (terminal 1) + web app (terminal 2), then open http://localhost:3000
+uvicorn backend.app.main:app --port 8000
+cd frontend; npm install; npm run dev
 
 # Milestone 2 pipeline
 python scripts/generate_history.py --weeks 5 --workers 4      # ~4 min, synthetic history -> datasets/traffic.db
@@ -76,11 +80,20 @@ through the same safety layer, and their comparison. On the synthetic test week 
 win in regular busy periods but lose overall to the adaptive controller, mainly because they
 handle rare traffic surges poorly. See [`docs/rl.md`](docs/rl.md).
 
+The **dashboard** (FastAPI backend + Next.js) runs a live simulation you can start, speed up and
+hand to another controller, and shows the intersection, signal phase, per-approach traffic,
+forecasts, congestion alerts and a plain-language explanation of every signal change, plus stored
+history (forecast vs actual) and experiment results. See [`docs/api.md`](docs/api.md).
+
+![Live dashboard](docs/screenshots/live.png)
+
 ## Repository layout
 
 ```text
 configs/            default.yaml (all parameters), scenarios.yaml (synthetic demand)
 sumo/               networks/, traffic_lights/, scenarios/ (*.rou.xml), configurations/ (*.sumocfg)
+backend/            FastAPI app: live simulation service, REST + WebSocket API (docs/api.md)
+frontend/           Next.js + TypeScript + Tailwind + Recharts dashboard
 scripts/            build_network.py, generate_scenarios.py, compare_controllers.py,
                     generate_history.py, evaluate_days.py
 src/traffic/        TrafficState, feature maths, per-step metrics, minute aggregation, TrafficPrediction
@@ -94,7 +107,7 @@ models/prediction/  trained model metadata and reports (binaries git-ignored, re
 models/rl/          trained PPO policies (small, committed) with metadata and learning curves
 tests/              unit/, integration/ (TraCI), simulation/ (end-to-end)
 experiments/        run outputs (per-run folders git-ignored) and comparison summaries
-docs/               architecture, setup, ai, rl, experiments
+docs/               architecture, setup, ai, rl, experiments, api (+ screenshots)
 ```
 
 ## Data and claims

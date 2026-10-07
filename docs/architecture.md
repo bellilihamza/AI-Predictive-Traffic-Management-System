@@ -156,7 +156,21 @@ TrafficState (+ TrafficPrediction) ─► build_observation ─► PPO policy �
 
 RL dependencies are imported lazily, so the rest of the project runs without them (spec rule 7).
 
+## Dashboard and API
+
+```text
+Next.js dashboard ──HTTP / WebSocket──► FastAPI (backend/app)
+                                          ├─ LiveSimulationService ─► SimulationSession (src/simulation/session.py)
+                                          │                            └─ same loop as the batch runner
+                                          └─ DataService ─► SQLite history, models/, experiments/
+```
+
+`SimulationSession` is the closed loop extracted from `run_simulation` (verified to give identical
+results), steppable and with a controller hot-swap that keeps the `SafetyLayer`. Decision
+explanations (`src/control/explain.py`) and congestion alerts (`src/traffic/alerts.py`) are plain
+functions shared by the API and any other consumer. Details: `docs/api.md`.
+
 ## Not in this milestone
 
-YOLO / tracking, backend API, dashboard and multi-intersection networks are later
+YOLO / tracking and multi-intersection networks are later
 milestones (see `PROJECT_SPEC.md` §88–92).
