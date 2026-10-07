@@ -144,6 +144,71 @@ python -m src.prediction.train
   traffic has richer structure (weather, school holidays, events, correlated noise).
 * The history was collected under the adaptive controller, so queue and vehicle-count
   features reflect that controller's behaviour.
-* One intersection, so the "neighbour" features are the other approaches of the same
-  junction, not upstream intersections (spec §24 multi-intersection is a later milestone).
+* On the single intersection the "neighbour" features are the other approaches of the same
+  junction; upstream junctions are only available on the grid (section 9).
 * LSTM/GRU models were deliberately deferred (tabular models first).
+
+## 9. Grid network: does upstream information help? (spec §24)
+
+**Data.** 5 synthetic weeks on the 2×2 grid (`configs/networks/grid.yaml`), same calendar,
+noise and incident model as the single intersection, demand entering at the 8 external arms and
+routed origin → destination on fixed shortest paths; simulated under the adaptive controller and
+stored per minute, junction and approach in `datasets/traffic_grid.db` (35 days × 15 360 rows,
+10 days with an incident). Same chronological split: train 2026-03-02 … 03-22, validation
+03-23 … 03-29, test 03-30 … 04-05 (one incident: entry `nA` ×2.56 on 04-02).
+
+**Features.** Rows are built per (run, junction, approach), so lags never mix junctions. On a
+network every row also gets a junction one-hot and a simple neighbour feature, as the spec asks:
+
+| Feature | Internal approach (link from junction U) | External arm |
+|---|---|---|
+| `is_internal` | 1 | 0 |
+| `upstream_arr_sum_5` | arrivals in the last 5 min on U's in-line approach (the stream that continues straight on towards this junction) | 0 |
+| `upstream_queue_mean_5` | mean queue on that approach over 5 min | 0 |
+| `upstream_green_share_5` | its share of green over 5 min | 0 |
+
+Example: junction C's north approach is the link from A; its upstream features describe A's north
+approach. Unit tests check the mapping, that external arms are flagged, and that changing A's
+future minutes does not change C's features (`tests/unit/test_network_features.py`).
+
+**Ablation.** Same rows for both models (rows are kept only where every feature, neighbour
+features included, is present). Test week, skill vs persistence (lower is better):
+
+| Model | Neighbour features | All approaches | Internal (8) | External (8) |
+|---|---|---:|---:|---:|
+| `random_forest_grid_v1` (selected on validation) | yes | **0.748** | **0.743** | **0.752** |
+| `random_forest_grid_local_v1` (forced RF) | no | 0.754 | 0.747 | 0.761 |
+| `historical_average_grid_local_v1` (selected on validation without neighbours) | – (calendar only) | 0.749 | 0.744 | 0.755 |
+
+Arrival forecasts on internal approaches (MAE, vehicles; mean actual over 5 min = 21.8):
+
+| Model | next 5 min | next 15 min |
+|---|---:|---:|
+| random forest with neighbours | 3.93 | 7.66 |
+| random forest without | 3.98 | 7.84 |
+| historical average | 3.94 | 7.62 |
+
+**Reading.** Upstream information helps, but very little: on internal approaches the random
+forest's 5-minute arrival error drops by 1.2 % and the 15-minute error by 2.3 %. External arms,
+which receive no upstream information (all zeros), improved by about as much (4.01 → 3.97), so
+part of the gain is the noise of refitting a forest, not the neighbour signal. Two reasons the
+effect is small here:
+
+1. **Lead time.** On a 300 m link at 50 km/h, traffic leaving U reaches the stop line in ≈ 22 s
+   free-flow — far inside the 5-minute horizon. By the time a minute is aggregated, most of what
+   U released is already counted in the approach's own recent arrivals.
+2. **Demand is smooth and mostly calendar-driven.** Without neighbour features, validation picked
+   the calendar-only historical average, which is as good as the forest. Synthetic per-bin noise
+   is independent, so recent history has little to add except during surges (one incident in the
+   test week).
+
+Neighbour features are expected to matter more with longer links, shorter horizons (e.g. 1 minute)
+or correlated, incident-heavy demand; none of this was tested. Whether forecasts help *control*
+on the grid is in `docs/experiments.md` §5.
+
+```powershell
+python scripts/generate_history.py --network grid --weeks 5 --start 2026-03-02 --workers 4   # ~7 min
+python -m src.prediction.train --network grid                                    # random_forest_grid_v1
+python -m src.prediction.train --network grid --no-neighbours                    # ablation (selection)
+python -m src.prediction.train --network grid --no-neighbours --select random_forest   # like-for-like
+```

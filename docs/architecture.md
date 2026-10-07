@@ -170,7 +170,40 @@ results), steppable and with a controller hot-swap that keeps the `SafetyLayer`.
 explanations (`src/control/explain.py`) and congestion alerts (`src/traffic/alerts.py`) are plain
 functions shared by the API and any other consumer. Details: `docs/api.md`.
 
+## Multi-intersection network (2×2 grid)
+
+```text
+         nA        nB
+          |         |
+    wA -- A ------- B -- eB        4 signalised junctions, 300 m links, 2 lanes, 50 km/h
+          |         |              8 entry/exit arms (300 m)
+    wC -- C ------- D -- eD        configs/networks/grid.yaml
+          |         |
+         sC        sD
+```
+
+A network is a `NetworkConfig` (`src/config.py`): its junctions (each an `IntersectionConfig`
+with its own approach → edge mapping), entry arms, link length and default forecast model.
+`single` is the original intersection; other networks come from `configs/networks/<name>.yaml`
+(`AppConfig.with_network(name)`, `--network` on every script). Edge ids are `<from>_<to>`, so the
+junction feeding an internal approach (`NetworkConfig.upstream`) is read off the edge id.
+
+| Module | Responsibility |
+|---|---|
+| `scripts/build_network.py --network grid` | netconvert + one two-phase `tlLogic` per junction; checks every link maps to an approach. |
+| `src/simulation/network_demand.py` | Origin–destination demand between entry arms on fixed shortest paths; expected approach volumes by OD assignment; synthetic calendar days and scenarios for networks. |
+| `src/simulation/session.py` | One adapter, safety layer, controller, aggregator and metrics collector **per junction** on one SUMO process. Controllers get their own junction's `TrafficState`; predictors get the whole network state. |
+| `src/control/coordination.py` | `fixed_coordinated`: common cycle, per-junction Webster splits, green-wave offsets on the busiest internal corridor. |
+| `src/prediction/features.py` | Junction one-hot and upstream (neighbour) features on networks. |
+
+Controllers are unchanged: on a network, `fixed`, `fixed_tuned`, `adaptive` and `predictive` run
+one independent instance per junction, each behind its own `SafetyLayer`. RL policies stay
+single-intersection (multi-agent RL is future work). Single-intersection runs were verified to be
+byte-identical before and after the session generalisation.
+
+Each network has its own history database (`datasets/traffic_<network>.db`) and forecast models
+(metadata `network` field); loading a model on another network is refused.
+
 ## Not in this milestone
 
-YOLO / tracking and multi-intersection networks are later
-milestones (see `PROJECT_SPEC.md` §88–92).
+YOLO / tracking (milestone 4) and multi-agent RL on the network.

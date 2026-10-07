@@ -95,11 +95,12 @@ def run_job(day_iso: str, controller: str, weight: float | None, horizon: int | 
     if weight is not None:
         cfg = with_predictive(cfg, weight, horizon)
     day = date.fromisoformat(day_iso)
-    label = variant_label(controller, weight, horizon, model_id if label_model else None)
+    uses_model = controller in ("predictive", "rl_pred")
+    label = variant_label(controller, weight, horizon, model_id if label_model and uses_model else None)
     run_dir = Path(out_root) / "runs" / day_iso
     demand, spec = prepare_any_day(day, demand_seed, cfg, out_dir=run_dir / "demand")
     predictor = None
-    if controller in ("predictive", "rl_pred"):
+    if uses_model:
         predictor = ({i: load_predictor(cfg, model_id, i) for i in cfg.net.ids} if len(cfg.net.ids) > 1
                      else load_predictor(cfg, model_id))
     seed = day_seed(sumo_seed_base, day)

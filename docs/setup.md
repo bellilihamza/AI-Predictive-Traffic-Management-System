@@ -61,6 +61,9 @@ only needed after editing `sumo/networks/*.nod.xml|*.edg.xml` or `configs/scenar
 ```powershell
 python scripts/build_network.py
 python scripts/generate_scenarios.py
+# 2x2 grid (configs/networks/grid.yaml, sumo/networks/grid.*.xml)
+python scripts/build_network.py --network grid
+python scripts/generate_scenarios.py --network grid
 ```
 
 ## Running
@@ -78,6 +81,10 @@ python -m src.simulation.scenario_runner --controller adaptive --scenario abnorm
 
 # Full comparison (all scenarios, seeds 1..3)
 python scripts/compare_controllers.py --seeds 3
+
+# 2x2 grid: one controller per junction; fixed_coordinated adds green-wave offsets
+python -m src.simulation.scenario_runner --network grid --controller fixed_coordinated --scenario grid_peak --gui
+python -m src.simulation.scenario_runner --network grid --controller adaptive --scenario grid_corridor_surge
 ```
 
 In SUMO-GUI, press the green ▶ button if the simulation does not start, and use

@@ -4,7 +4,7 @@ An AI traffic-light system that learns historical traffic patterns, predicts
 congestion and adjusts signal timing proactively, within safety and fairness
 constraints. The full specification is in [`PROJECT_SPEC.md`](PROJECT_SPEC.md).
 
-The project is built in milestones (spec §88–92). **Current status: milestones 1–3 complete, plus the dashboard and API from milestone 5.**
+The project is built in milestones (spec §88–92). **Current status: milestones 1–3 complete, plus the dashboard, API and multi-intersection network from milestone 5.**
 
 | Milestone | Content | Status |
 |---|---|---|
@@ -12,7 +12,7 @@ The project is built in milestones (spec §88–92). **Current status: milestone
 | 2 | Tuned fixed baseline + synthetic history (SQLite) + prediction models + predictive controller | ✅ done |
 | 3 | PPO controllers (`rl`, `rl_pred`) behind the safety layer + comparison | ✅ done |
 | 4 | YOLO + tracking → `TrafficState` from video | not started |
-| 5 | Dashboard + API ✅ · multi-intersection, advanced prediction: not started | partly done |
+| 5 | Dashboard + API ✅ · 2×2 multi-intersection grid with coordination and neighbour features ✅ · advanced prediction (LSTM/GRU), multi-agent RL: not started | partly done |
 
 ## Quick start
 
@@ -37,6 +37,11 @@ cd frontend; npm install; npm run dev
 python scripts/generate_history.py --weeks 5 --workers 4      # ~4 min, synthetic history -> datasets/traffic.db
 python -m src.prediction.train                                # trains and versions the forecast model
 python scripts/evaluate_days.py --split test --controllers fixed fixed_tuned adaptive predictive
+
+# 2x2 grid network (every script takes --network grid)
+python -m src.simulation.scenario_runner --network grid --controller fixed_coordinated --scenario grid_peak --gui
+python scripts/generate_history.py --network grid --weeks 5 --workers 4  # -> datasets/traffic_grid.db
+python -m src.prediction.train --network grid                             # with neighbour features
 ```
 
 Linux / CI: `pip install -r requirements-dev.txt` (bundles SUMO via `eclipse-sumo`).
@@ -85,20 +90,27 @@ hand to another controller, and shows the intersection, signal phase, per-approa
 forecasts, congestion alerts and a plain-language explanation of every signal change, plus stored
 history (forecast vs actual) and experiment results. See [`docs/api.md`](docs/api.md).
 
+The **2×2 grid** (four signalised junctions, 300 m links) runs every non-RL controller with one
+instance per junction, adds `fixed_coordinated` (common cycle + green-wave offsets) and a forecaster
+with upstream (neighbour) features. On the synthetic grid, knowing upstream traffic barely improves
+forecasts (≈ 1–2 % lower arrival error on internal links, see [`docs/ai.md`](docs/ai.md) §9);
+controller results are in [`docs/experiments.md`](docs/experiments.md) §5. The dashboard shows the
+network and lets you inspect each junction.
+
 ![Live dashboard](docs/screenshots/live.png)
 
 ## Repository layout
 
 ```text
-configs/            default.yaml (all parameters), scenarios.yaml (synthetic demand)
+configs/            default.yaml (all parameters), scenarios.yaml (synthetic demand), networks/grid.yaml
 sumo/               networks/, traffic_lights/, scenarios/ (*.rou.xml), configurations/ (*.sumocfg)
 backend/            FastAPI app: live simulation service, REST + WebSocket API (docs/api.md)
 frontend/           Next.js + TypeScript + Tailwind + Recharts dashboard
 scripts/            build_network.py, generate_scenarios.py, compare_controllers.py,
                     generate_history.py, evaluate_days.py
 src/traffic/        TrafficState, feature maths, per-step metrics, minute aggregation, TrafficPrediction
-src/simulation/     SUMO client (traci/libsumo), TraCI adapter, runner, demand + history generation
-src/control/        controller interface, safety layer, fixed / Webster, adaptive, predictive controllers
+src/simulation/     SUMO client (traci/libsumo), TraCI adapter, session/runner, demand (+ network OD demand), history
+src/control/        controller interface, safety layer, fixed / Webster / coordinated, adaptive, predictive controllers
 src/control/rl/     RL observation/reward, gymnasium environment, PPO training, RLController
 src/database/       SQLAlchemy models and repository (SQLite by default)
 src/prediction/     features, models, training, evaluation, model registry, online predictor

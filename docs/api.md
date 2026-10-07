@@ -21,8 +21,8 @@ built on `SimulationSession` (`src/simulation/session.py`). All SUMO calls happe
 API only reads snapshots and posts requests that the thread applies between steps.
 
 * **Start** a named scenario or a synthetic day, optionally from a clock time (`start_time`), at a
-  given speed (simulated seconds per wall second, `0` = as fast as possible). `gui: true` also opens
-  sumo-gui (local machine only).
+  given speed (simulated seconds per wall second, `0` = as fast as possible), on a network
+  (`network`: `single` by default, or `grid`). `gui: true` also opens sumo-gui (local machine only).
 * **Switch controller** while running: the new controller takes over at the next step; the
   `SafetyLayer` and its phase timers are kept, so a switch cannot shorten a green below the minimum or
   skip yellow / all-red (tested in `tests/simulation/test_end_to_end.py`).
@@ -34,15 +34,17 @@ API only reads snapshots and posts requests that the thread applies between step
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/health` | liveness |
-| GET | `/api/intersections`, `/api/intersections/{id}` | intersection layout and signal limits |
-| GET | `/api/simulations` | run status, scenarios, stored days (with train/val/test split), controllers and availability |
-| POST | `/api/simulations/run` | start: `{"controller", "scenario" \| "day", "start_time"?, "duration"?, "seed"?, "speed"?, "gui"?}` |
+| GET | `/api/networks` | available networks (`single`, `grid`, …) |
+| GET | `/api/network?name=grid` | topology for drawing: junction and entry positions (SUMO metres), internal links |
+| GET | `/api/intersections?network=`, `/api/intersections/{id}?network=` | intersection layout and signal limits |
+| GET | `/api/simulations?network=` | run status, the network's scenarios, stored days (with train/val/test split), controllers and availability on that network |
+| POST | `/api/simulations/run` | start: `{"controller", "network"?, "scenario" \| "day", "start_time"?, "duration"?, "seed"?, "speed"?, "gui"?}` |
 | POST | `/api/simulations/stop` | stop the run |
 | POST | `/api/simulations/speed` | `{"speed": 30}` |
 | POST | `/api/controllers/{type}/activate` | hand the running simulation to another controller |
 | GET | `/api/traffic/current` | latest snapshot (see below); 404 before the first step |
 | GET | `/api/traffic/recent?seconds=300` | per-second queue/wait/vehicles per approach for charts |
-| GET | `/api/traffic/history` | stored days; `?run=HIST-2026-03-30` → per-minute arrivals/queue/vehicles + offline forecast vs actual + injected incidents |
+| GET | `/api/traffic/history?network=` | stored days; `?run=HIST-2026-03-30` (`&intersection=C` on a network) → per-minute arrivals/queue/vehicles of one junction + offline forecast vs actual + injected incidents |
 | GET | `/api/predictions` | latest forecast and congestion alerts |
 | GET | `/api/signals` | current phase, explained decision, recent explained signal changes |
 | GET | `/api/metrics` | running metrics of the live run |
@@ -77,6 +79,12 @@ API only reads snapshots and posts requests that the thread applies between step
 
 `time_remaining` is only known for fixed-time plans and yellow; sensing controllers decide every second.
 
+On a network the snapshot also has `"network": "grid"` and `"intersections": {"A": {...}, …}` with,
+per junction, `intersection_id`, `controller`, `directions`, `signal`, `decision`, `prediction` and
+`alerts`; the top-level junction fields are those of the first junction. `recent_actions` carry
+`intersection_id`, `metrics` sum queues over junctions (plus `avg_queue_<id>`), and
+`/api/traffic/recent` keys are prefixed with the junction (`"C.north_queue"`, `"C.total_queue"`).
+
 ## Explanations and alerts
 
 * `src/control/explain.py` turns each controller's decision reason into a sentence plus facts
@@ -90,8 +98,11 @@ API only reads snapshots and posts requests that the thread applies between step
 
 * **Live**: run controls (traffic source, start time, controller, speed, start/stop, switch), intersection
   diagram with queues and signal heads, current phase, congestion alerts, "why the lights are doing this"
-  explanation feed, running metrics, per-approach cards, queue chart, forecast table.
-* **History**: any stored day with its split (train / validation / test). Forecast vs actual arrivals per
+  explanation feed, running metrics, per-approach cards, queue chart, forecast table. With the
+  **network** selector set to `2×2 grid`, a network diagram (every junction's signal per approach,
+  queues, vehicles on each link) and a junction table come first; clicking a junction shows all the
+  panels above for that junction. RL controllers are listed as unavailable on the grid.
+* **History**: any stored day (and, on a network, any junction) with its split (train / validation / test). Forecast vs actual arrivals per
   approach (recomputed offline; in-sample on train/validation days, as the page states), incidents
   shaded, and queues over the day.
 * **Experiments**: controller comparisons from `scripts/evaluate_days.py` (bar chart + full table).
@@ -101,6 +112,7 @@ Screenshots from the Playwright smoke test (`frontend/e2e/smoke.spec.ts`): `docs
 ## Tests
 
 * `backend/tests/test_api.py`: endpoints, validation, a live run over the API and the WebSocket,
-  controller switch with a legal signal sequence, error reporting.
+  controller switch with a legal signal sequence, error reporting, network topology/options and a live
+  grid run with legal sequences at every junction.
 * `frontend`: `npm run lint`, `npm run build`, `npm run test:e2e` (Playwright: Live run + switch + stop,
-  History, Experiments).
+  grid network view + junction selection, History, Experiments).
