@@ -21,13 +21,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping, Protocol, Sequence
 
-from src.config import PROJECT_ROOT, AppConfig, load_config, load_scenarios
+from src.config import PROJECT_ROOT, AppConfig, load_config, load_emergency_scenarios, load_scenarios
 from src.control.adaptive import AdaptiveController
 from src.control.base import TrafficController
 from src.control.fixed import FixedTimeController
 from src.control.predictive import PredictiveController
 from src.control.webster import average_window_demand, critical_lane_flows, webster_plan
+from src.emergency.manager import EmergencyPriorityManager
 from src.errors import ConfigurationError
+from src.evaluation.emergency import emergency_metrics, split_trips
 from src.evaluation.metrics import parse_tripinfo, trip_metrics
 from src.logging_config import setup_logging
 from src.simulation.session import SimulationSession
@@ -164,12 +166,22 @@ class RunResult:
     minute_rows: list[dict[str, Any]] = field(default_factory=list)
     actions: list[dict[str, Any]] = field(default_factory=list)
     predictions: list[dict[str, Any]] = field(default_factory=list)
+    emergency: dict[str, Any] | None = None     # emergency vehicles, corridors, events, windows, metrics
 
 
 def scenario_spec(scenario: str, duration: float | None = None, cfg: AppConfig | None = None) -> SimulationSpec:
     """Spec for a named scenario: configs/scenarios.yaml, or the active network's own scenarios."""
     cfg = cfg or load_config()
     sumocfg = PROJECT_ROOT / "sumo" / "configurations" / f"{scenario}.sumocfg"
+    emergency = load_emergency_scenarios()
+    if scenario in emergency:   # base demand scenario + emergency vehicles (configs/emergency.yaml)
+        em = emergency[scenario]
+        if em["network"] != cfg.net.name:
+            raise ConfigurationError(f"Scenario {scenario} runs on network {em['network']!r}; use --network {em['network']}")
+        if not sumocfg.is_file():
+            raise ConfigurationError(f"{sumocfg} missing; run `python scripts/generate_scenarios.py --emergency`")
+        base = scenario_spec(em["base"], duration or em.get("duration"), cfg)
+        return SimulationSpec(scenario, sumocfg, base.duration, base.demand_schedule)
     if len(cfg.net.ids) > 1:
         from src.simulation.network_demand import network_demand_config, od_pairs, schedule_from_windows
 
@@ -215,6 +227,7 @@ def run_simulation(
     controller: TrafficController | None = None,
     keep_tripinfo: bool = True,
     write_timeseries: bool = True,
+    emergency: bool | None = None,
 ) -> RunResult:
     """Run a closed-loop simulation and write config, logs and metrics to disk.
 
@@ -228,6 +241,8 @@ def run_simulation(
     controller = controller or build_controllers(controller_name, cfg, spec)
     if predictor is None:
         predictor = load_predictors(cfg, controller)
+    emergency_on = cfg.emergency.enabled if emergency is None else bool(emergency)
+    manager = EmergencyPriorityManager(cfg.emergency, cfg.signal, act=emergency_on)
     experiment_id = experiment_id or new_experiment_id()
     out_dir = (output_root or cfg.paths.experiments_dir) / controller_name / experiment_id
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -244,13 +259,15 @@ def run_simulation(
         "drain_limit_seconds": drain_limit,
         "network": cfg.net.name,
         "prediction_model": _model_version(predictor),
+        "emergency_priority": emergency_on,
         "data_label": "synthetic/simulated",
         "parameters": cfg.to_dict(),
     }
     (out_dir / "config.json").write_text(json.dumps(run_config, indent=2), encoding="utf-8")
 
     session = SimulationSession(spec, controller, controller_name, cfg, seed=seed, drain_limit=drain_limit,
-                                predictor=predictor, tripinfo=tripinfo, gui=gui, gui_delay_ms=gui_delay_ms)
+                                predictor=predictor, tripinfo=tripinfo, gui=gui, gui_delay_ms=gui_delay_ms,
+                                emergency=manager)
     wall_start = time.perf_counter()
     logger.info("Experiment started", extra={"experiment_id": experiment_id, "controller": controller_name,
                                               "scenario": spec.scenario, "seed": seed})
@@ -262,9 +279,10 @@ def run_simulation(
     minute_rows = session.minute_rows
     unfinished, blocked = session.unfinished, session.blocked
 
+    normal_trips, ev_trips = split_trips(parse_tripinfo(tripinfo), set(manager.vehicles), cfg.emergency.vtype_prefixes)
     metrics: dict[str, Any] = {
         **session.queue_summary(),
-        **trip_metrics(parse_tripinfo(tripinfo), trip_groups(cfg), duration),
+        **trip_metrics(normal_trips, trip_groups(cfg), duration),   # normal traffic only
         "unfinished_vehicles": unfinished,
         "blocked_after_period": blocked,
         "simulated_seconds": end_time,
@@ -272,6 +290,14 @@ def run_simulation(
         "green_phases": sum(1 for a in actions if a["phase"].endswith("GREEN")),
         "wall_clock_seconds": round(time.perf_counter() - wall_start, 2),
     }
+    emergency_record = None
+    if manager.vehicles or ev_trips:
+        ev = emergency_metrics(ev_trips, manager.summary())
+        metrics.update({k: v for k, v in ev.items() if k != "ev_vehicles"})
+        emergency_record = {**manager.summary(), "metrics": ev, "priority_enabled": emergency_on}
+        (out_dir / "emergency.json").write_text(json.dumps(emergency_record, indent=2, default=str), encoding="utf-8")
+        _write_csv(out_dir / "emergency_events.csv",
+                   [{**e, "detail": json.dumps(e["detail"], default=str)} for e in emergency_record["events"]])
     if not keep_tripinfo:
         tripinfo.unlink(missing_ok=True)
     if write_timeseries:
@@ -288,7 +314,8 @@ def run_simulation(
                                                 "avg_wait": metrics["avg_waiting_time"],
                                                 "avg_queue": metrics["avg_queue_length"],
                                                 "output": out_dir})
-    return RunResult(experiment_id, out_dir, metrics, run_config, minute_rows, actions, predictions)
+    return RunResult(experiment_id, out_dir, metrics, run_config, minute_rows, actions, predictions,
+                     emergency_record)
 
 
 def trip_groups(cfg: AppConfig) -> Mapping[str, str]:
@@ -333,6 +360,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--config", default=None, help="alternative YAML config")
     parser.add_argument("--network", default="single", help="single or a network in configs/networks/")
     parser.add_argument("--model", default=None, help="prediction model id for --controller predictive")
+    parser.add_argument("--emergency", action=argparse.BooleanOptionalAction, default=None,
+                        help="emergency priority layer on/off (default: emergency.enabled in the config)")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config).with_network(args.network)
@@ -341,7 +370,8 @@ def main(argv: list[str] | None = None) -> None:
     predictor = load_predictors(cfg, controller, args.model)
     result = run_experiment(args.controller, args.scenario, seed=args.seed, duration=args.duration,
                             drain_limit=args.drain_limit, gui=args.gui,
-                            gui_delay_ms=args.gui_delay, cfg=cfg, predictor=predictor, controller=controller)
+                            gui_delay_ms=args.gui_delay, cfg=cfg, predictor=predictor, controller=controller,
+                            emergency=args.emergency)
     print(json.dumps({"experiment_id": result.experiment_id,
                       "output_dir": str(result.output_dir), "metrics": result.metrics}, indent=2))
 

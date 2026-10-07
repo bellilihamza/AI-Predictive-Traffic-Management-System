@@ -10,6 +10,11 @@ intersection, all on one SUMO process. Each controller only sees its own
 intersection (``TrafficState.for_intersection``), so controllers are unchanged
 between the single intersection and a network. Predictors see the whole
 network state, so they can use neighbouring intersections.
+
+With an ``EmergencyPriorityManager`` (milestone 6) every controller decision
+passes through ``manager.arbitrate`` before the SafetyLayer:
+
+    controller.decide -> [emergency arbitrate] -> SafetyLayer.update -> SUMO
 """
 
 from __future__ import annotations
@@ -96,7 +101,7 @@ class SimulationSession:
                  controller_name: str, cfg: AppConfig, *, seed: int = 42, drain_limit: float = 1800.0,
                  predictor: Any | Mapping[str, Any] | None = None, tripinfo: Path | None = None,
                  gui: bool = False, gui_delay_ms: int = 100, run_until_drained: bool = True,
-                 begin: float = 0.0) -> None:
+                 begin: float = 0.0, emergency: Any | None = None) -> None:
         self.spec = spec
         self.cfg = cfg
         self.seed = seed
@@ -106,6 +111,8 @@ class SimulationSession:
         self.gui_delay_ms = gui_delay_ms
         self.run_until_drained = run_until_drained
         self.begin = float(begin)  # start mid-way through the demand period (seconds since spec start)
+        self.emergency = emergency  # EmergencyPriorityManager or None
+        self.emergency_source: Any | None = None
 
         ids = cfg.net.ids
         controllers = _per_intersection(controller, ids, "controller")
@@ -186,6 +193,10 @@ class SimulationSession:
             node.adapter = TraciAdapter(self.client, node.cfg, sim_epoch=self.spec.sim_epoch)
             node.adapter.initialise()
             node.adapter.apply_signal(node.safety.phase)
+        if self.emergency is not None:
+            from src.simulation.emergency_source import SumoEmergencySource
+
+            self.emergency_source = SumoEmergencySource(self.client, self.cfg.net, self.cfg.emergency)
         return self
 
     def close(self) -> None:
@@ -246,6 +257,9 @@ class SimulationSession:
             network_state = TrafficState(timestamp=first.timestamp, sim_time=first.sim_time, source=first.source,
                                          intersections={i: s.intersection(i) for i, s in local.items()})
 
+        if self.emergency is not None:
+            self.emergency.update(now, self.emergency_source.observations(now))
+
         new_prediction = False
         decisions: dict[str, ControlDecision] = {}
         updates: dict[str, SignalUpdate] = {}
@@ -259,6 +273,8 @@ class SimulationSession:
 
             state = local[node.id]
             decision = node.controller.decide(state, node.prediction)
+            if self.emergency is not None:
+                decision = self.emergency.arbitrate(node.id, state, decision, now)
             update = node.safety.update(now, decision)
             decisions[node.id], updates[node.id] = decision, update
             if update.changed:

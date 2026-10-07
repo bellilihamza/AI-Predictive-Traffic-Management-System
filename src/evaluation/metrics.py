@@ -26,6 +26,7 @@ class TripRecord:
     vaporized: str = ""    # non-empty if the vehicle was removed instead of arriving
     co2_mg: float | None = None
     fuel_mg: float | None = None
+    vtype: str = ""
 
 
 def parse_tripinfo(path: str | Path) -> list[TripRecord]:
@@ -52,6 +53,7 @@ def parse_tripinfo(path: str | Path) -> list[TripRecord]:
                 vaporized=elem.get("vaporized", ""),
                 co2_mg=float(emissions.get("CO2_abs")) if emissions is not None and emissions.get("CO2_abs") else None,
                 fuel_mg=float(emissions.get("fuel_abs")) if emissions is not None and emissions.get("fuel_abs") else None,
+                vtype=elem.get("vType", ""),
             )
         )
         elem.clear()

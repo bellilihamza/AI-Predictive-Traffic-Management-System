@@ -242,3 +242,37 @@ def test_no_conflicting_greens_under_alternating_emergency_requests():
     validate_sequence(phases)                                  # legal order, never GREEN -> GREEN
     for a, b in zip(phases, phases[1:]):
         assert not (a.is_green and b.is_green)
+
+
+# ------------------------------------------------------------------ SUMO source geometry (no SUMO needed)
+class _FakeLane:
+    def getLength(self, lane_id):
+        return 300.0
+
+
+class _FakeConn:
+    lane = _FakeLane()
+
+
+class _FakeClient:
+    connection = _FakeConn()
+
+
+def test_route_to_upcoming_junctions_and_distances():
+    from src.config import load_config
+    from src.simulation.emergency_source import SumoEmergencySource, emergency_type_of
+
+    net = load_config(env={}).with_network("grid").net
+    src = SumoEmergencySource(_FakeClient(), net, CFG)
+    route = ("wA_A", "A_B", "B_D", "D_sD")
+    # 100 m into the entry edge: A is 200 m ahead, B 500 m, D 800 m (D is reached from the north).
+    ahead = src.upcoming(route, 0, "wA_A", 100.0)
+    assert [(u.junction_id, u.direction, u.distance_m) for u in ahead] == [
+        ("A", Direction.WEST, 200.0), ("B", Direction.WEST, 500.0), ("D", N, 800.0)]
+    # Inside junction A (internal edge, route index still on wA_A): A is no longer ahead.
+    assert [u.junction_id for u in src.upcoming(route, 0, ":A_5_0", 0.0)] == ["B", "D"]
+    assert [u.junction_id for u in src.upcoming(route, 3, "D_sD", 10.0)] == []
+    prefixes = CFG.vtype_prefixes
+    assert emergency_type_of("ambulance", prefixes) == "ambulance"
+    assert emergency_type_of("fire_truck_heavy", prefixes) == "fire_truck"
+    assert emergency_type_of("car", prefixes) is None and emergency_type_of("policeman", prefixes) is None

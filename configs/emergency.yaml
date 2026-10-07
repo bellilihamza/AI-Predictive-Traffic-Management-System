@@ -1,0 +1,79 @@
+# Emergency vehicle scenarios (milestone 6). SYNTHETIC / SIMULATED.
+#
+# Each scenario reuses an existing base demand scenario (its route file is not copied) and adds
+# the emergency vehicles below, written to sumo/scenarios/emergency/<name>.ev.rou.xml by
+#   python scripts/generate_scenarios.py --emergency
+# Vehicle types (ambulance, fire_truck, police) are defined in src/simulation/emergency_source.py.
+# Routes are explicit edge lists, so every run uses exactly the same path.
+#
+# Single intersection edges: <D>_in (approach from D), <D>_out (exit towards D), D in N/S/E/W.
+# Grid edges: "<from>_<to>" between junctions A (NW), B (NE), C (SW), D (SE) and the entry arms.
+
+defaults:
+  duration: 1800        # demand period of the base scenario that is simulated
+
+scenarios:
+  ambulance_single:
+    description: One ambulance north -> south through the single intersection, normal traffic.
+    network: single
+    base: normal
+    vehicles:
+      - {id: ambulance_01, type: ambulance, depart: 600, edges: [N_in, S_out]}
+
+  firetruck_single:
+    description: One fire truck east -> west during the morning peak (heavy north and east).
+    network: single
+    base: morning_peak
+    vehicles:
+      - {id: firetruck_01, type: fire_truck, depart: 600, edges: [E_in, W_out]}
+
+  police_single:
+    description: One police vehicle west -> east during the evening peak (congested east-west).
+    network: single
+    base: evening_peak
+    vehicles:
+      - {id: police_01, type: police, depart: 600, edges: [W_in, E_out]}
+
+  emergency_during_peak:
+    description: Ambulance from the light south approach against the heavy north flow of the morning peak.
+    network: single
+    base: morning_peak
+    vehicles:
+      - {id: ambulance_01, type: ambulance, depart: 600, edges: [S_in, N_out]}
+
+  emergency_during_congestion:
+    description: Ambulance north -> south while east-west is congested (evening peak).
+    network: single
+    base: evening_peak
+    vehicles:
+      - {id: ambulance_01, type: ambulance, depart: 600, edges: [N_in, S_out]}
+
+  emergency_severe_congestion:
+    description: Ambulance south -> north in severe congestion on every approach.
+    network: single
+    base: severe_congestion
+    vehicles:
+      - {id: ambulance_01, type: ambulance, depart: 600, edges: [S_in, N_out]}
+
+  multiple_emergency:
+    description: Ambulance north -> south and fire truck east -> west arrive at the same time (conflict).
+    network: single
+    base: normal
+    vehicles:
+      - {id: ambulance_01, type: ambulance, depart: 600, edges: [N_in, S_out]}
+      - {id: firetruck_01, type: fire_truck, depart: 600, edges: [E_in, W_out]}
+
+  emergency_multi_intersection:
+    description: Ambulance across the 2x2 grid west -> A -> B -> D -> south (green corridor over three junctions).
+    network: grid
+    base: grid_normal
+    vehicles:
+      - {id: ambulance_01, type: ambulance, depart: 600, edges: [wA_A, A_B, B_D, D_sD]}
+
+  multiple_emergency_grid:
+    description: Ambulance west -> A -> B -> D and police north -> B -> D on the grid; they meet at B and D.
+    network: grid
+    base: grid_normal
+    vehicles:
+      - {id: ambulance_01, type: ambulance, depart: 600, edges: [wA_A, A_B, B_D, D_sD]}
+      - {id: police_01, type: police, depart: 620, edges: [nB_B, B_D, D_sD]}

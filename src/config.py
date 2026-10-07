@@ -19,6 +19,7 @@ from src.errors import ConfigurationError
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "configs" / "default.yaml"
 SCENARIOS_CONFIG_PATH = PROJECT_ROOT / "configs" / "scenarios.yaml"
+EMERGENCY_SCENARIOS_PATH = PROJECT_ROOT / "configs" / "emergency.yaml"
 
 
 @dataclass(frozen=True)
@@ -477,6 +478,25 @@ def load_network(name: str, template: IntersectionConfig | None = None) -> Netwo
         )
     except (KeyError, TypeError) as exc:
         raise ConfigurationError(f"Invalid network file {path}: {exc}") from exc
+
+
+def load_emergency_scenarios(path: str | Path | None = None) -> dict[str, Any]:
+    """Emergency scenarios (configs/emergency.yaml): base demand scenario + emergency vehicles."""
+    p = Path(path) if path else EMERGENCY_SCENARIOS_PATH
+    if not p.is_file():
+        raise ConfigurationError(f"Emergency scenario file not found: {p}")
+    data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    defaults = data.get("defaults", {})
+    out = {}
+    for name, spec in (data.get("scenarios") or {}).items():
+        if not spec.get("base") or not spec.get("vehicles"):
+            raise ConfigurationError(f"Emergency scenario {name} needs 'base' and 'vehicles'")
+        for v in spec["vehicles"]:
+            missing = {"id", "type", "depart", "edges"} - set(v)
+            if missing:
+                raise ConfigurationError(f"Emergency scenario {name}: vehicle without {sorted(missing)}")
+        out[name] = {"network": "single", "duration": defaults.get("duration"), **spec}
+    return out
 
 
 def load_scenarios(path: str | Path | None = None) -> dict[str, Any]:

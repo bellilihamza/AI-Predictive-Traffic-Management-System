@@ -69,9 +69,13 @@ class PriorityWindow:
 
 
 class EmergencyPriorityManager:
-    def __init__(self, cfg: EmergencyConfig, signal: SignalConfig) -> None:
+    """``act=False`` = observe only: vehicles, ETAs, corridors and stops are tracked (for metrics of a
+    no-priority baseline) but every controller decision is returned unchanged."""
+
+    def __init__(self, cfg: EmergencyConfig, signal: SignalConfig, act: bool = True) -> None:
         self.cfg = cfg
         self.signal = signal
+        self.act = act
         self.vehicles: dict[str, EmergencyVehicle] = {}
         self.corridors: dict[str, GreenCorridor] = {}
         self.events: list[EmergencyEvent] = []
@@ -223,7 +227,7 @@ class EmergencyPriorityManager:
     # ---------------------------------------------------------------- decide
     def arbitrate(self, junction_id: str, state: TrafficState, decision: ControlDecision, t: float) -> ControlDecision:
         """The normal controller's decision, or an emergency proposal that replaces it (then: SafetyLayer)."""
-        if not self.corridors and not self._recovery:
+        if not self.act or (not self.corridors and not self._recovery):
             return decision
         inter = state.intersections[junction_id] if junction_id in state.intersections else state.intersection()
         self._track_recovery(junction_id, inter, t)

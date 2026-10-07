@@ -46,3 +46,8 @@ scenarios:
     description: Strongly asymmetric demand, one dominant approach and one very light one.
     windows:
       - {begin: 0, end: 3600, north: 900, south: 100, east: 300, west: 50}
+
+  severe_congestion:
+    description: Severe congestion, heavy demand on every approach (near saturation).
+    windows:
+      - {begin: 0, end: 3600, north: 900, south: 450, east: 950, west: 900}
