@@ -100,12 +100,28 @@ class ControllersConfig:
 
 
 @dataclass(frozen=True)
+class PredictionConfig:
+    horizons: tuple[int, ...] = (5, 15)       # minutes ahead
+    history_minutes: int = 15                 # longest lag used by the features
+    train_weeks: int = 3                      # chronological split of the history
+    val_weeks: int = 1
+    test_weeks: int = 1
+    mape_min_actual: float = 1.0              # MAPE only where |actual| >= this
+    random_state: int = 42
+    models_dir: Path = PROJECT_ROOT / "models/prediction"
+    random_forest: Mapping[str, Any] = field(default_factory=lambda: {"n_estimators": 100, "max_depth": 14,
+                                                                       "min_samples_leaf": 5})
+    ridge_alpha: float = 1.0
+
+
+@dataclass(frozen=True)
 class AppConfig:
     sumo: SumoConfig = field(default_factory=SumoConfig)
     paths: PathsConfig = field(default_factory=PathsConfig)
     intersection: IntersectionConfig = field(default_factory=IntersectionConfig)
     signal: SignalConfig = field(default_factory=SignalConfig)
     controllers: ControllersConfig = field(default_factory=ControllersConfig)
+    prediction: PredictionConfig = field(default_factory=PredictionConfig)
     log_level: str = "INFO"
 
     def to_dict(self) -> dict[str, Any]:
@@ -166,10 +182,20 @@ def load_config(path: str | Path | None = None, env: Mapping[str, str] | None = 
                 fixed_tuned=FixedTunedControllerConfig(**(controllers_raw.get("fixed_tuned") or {})),
                 adaptive=AdaptiveControllerConfig(**(controllers_raw.get("adaptive") or {})),
             ),
+            prediction=_prediction_config(raw.get("prediction") or {}),
             log_level=(raw.get("logging") or {}).get("level", "INFO"),
         )
     except TypeError as exc:
         raise ConfigurationError(f"Unknown or missing configuration key in {config_path}: {exc}") from exc
+
+
+def _prediction_config(raw: dict[str, Any]) -> PredictionConfig:
+    raw = dict(raw)
+    if "horizons" in raw:
+        raw["horizons"] = tuple(int(h) for h in raw["horizons"])
+    if "models_dir" in raw:
+        raw["models_dir"] = _resolve(raw["models_dir"])
+    return PredictionConfig(**raw)
 
 
 def load_scenarios(path: str | Path | None = None) -> dict[str, Any]:

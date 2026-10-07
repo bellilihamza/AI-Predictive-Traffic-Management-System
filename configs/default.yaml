@@ -61,5 +61,21 @@ controllers:
     # been red for longer than this, as long as it has any demand.
     max_red_wait: 90
 
+prediction:
+  horizons: [5, 15]         # minutes ahead
+  history_minutes: 15       # longest lag used by the features
+  # Chronological split of the synthetic history (no random split, spec section 76).
+  train_weeks: 3
+  val_weeks: 1
+  test_weeks: 1
+  mape_min_actual: 1.0      # MAPE computed only where the actual value >= this
+  random_state: 42
+  models_dir: models/prediction
+  ridge_alpha: 1.0
+  random_forest:
+    n_estimators: 100
+    max_depth: 14
+    min_samples_leaf: 5
+
 logging:
   level: INFO

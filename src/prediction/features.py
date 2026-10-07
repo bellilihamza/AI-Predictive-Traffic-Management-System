@@ -1,0 +1,148 @@
+"""Feature and target construction from one-minute observations.
+
+The same function builds training rows from the database and the live
+feature row inside :class:`src.prediction.inference.TrafficPredictor`, so
+training and inference cannot drift apart.
+
+Conventions (per run and approach, minute index t = the last complete minute):
+* features only use minutes <= t;
+* ``y_arrivals_{h}`` = arrivals in minutes t+1 .. t+h (demand over the next h minutes);
+* ``y_vehicle_count_{h}`` / ``y_queue_{h}`` = mean value during minute t+h.
+Lags and targets never cross a run (day) boundary.
+"""
+
+from __future__ import annotations
+
+from typing import Sequence
+
+import numpy as np
+import pandas as pd
+
+from src.traffic.state import Direction
+
+DIRECTIONS = [d.value for d in Direction]
+TARGET_KINDS = ("arrivals", "vehicle_count", "queue")
+CALENDAR_COLUMNS = ["dow", "is_weekend", "is_friday", "minute_of_day", "tod_sin", "tod_cos"]
+DIRECTION_COLUMNS = [f"dir_{d}" for d in DIRECTIONS]
+LAG_COLUMNS = [
+    "arr_now", "arr_sum_5", "arr_sum_15", "arr_trend_5",
+    "veh_now", "veh_lag_5", "veh_lag_15",
+    "queue_now", "queue_mean_5", "queue_lag_5", "queue_lag_15", "max_queue_5",
+    "green_share_5", "others_arr_sum_5", "opposite_arr_sum_5",
+]
+FEATURE_COLUMNS = CALENDAR_COLUMNS + DIRECTION_COLUMNS + LAG_COLUMNS
+OPPOSITE = {"north": "south", "south": "north", "east": "west", "west": "east"}
+
+
+def target_columns(horizons: Sequence[int]) -> list[str]:
+    return [f"y_{kind}_{h}" for kind in TARGET_KINDS for h in horizons]
+
+
+def calendar_features(timestamps: pd.Series) -> pd.DataFrame:
+    ts = pd.to_datetime(timestamps)
+    minute_of_day = ts.dt.hour * 60 + ts.dt.minute
+    angle = 2 * np.pi * minute_of_day / 1440.0
+    return pd.DataFrame({
+        "dow": ts.dt.dayofweek,
+        "is_weekend": (ts.dt.dayofweek >= 5).astype(int),
+        "is_friday": (ts.dt.dayofweek == 4).astype(int),
+        "minute_of_day": minute_of_day,
+        "tod_sin": np.sin(angle),
+        "tod_cos": np.cos(angle),
+    }, index=timestamps.index)
+
+
+def build_features(obs: pd.DataFrame, horizons: Sequence[int] = (5, 15), with_targets: bool = True,
+                   history_minutes: int = 15) -> pd.DataFrame:
+    """Features (and optionally targets) for every observation row.
+
+    ``obs`` needs columns run_id, timestamp, direction, arrivals, vehicle_count,
+    queue_length, max_queue, green_duration. Rows without enough history get
+    NaN lag features; drop them with :func:`complete_rows`.
+    """
+    required = {"run_id", "timestamp", "direction", "arrivals", "vehicle_count", "queue_length",
+                "max_queue", "green_duration"}
+    missing = required - set(obs.columns)
+    if missing:
+        raise ValueError(f"observations are missing columns: {sorted(missing)}")
+
+    df = obs.sort_values(["run_id", "direction", "timestamp"]).reset_index(drop=True)
+    g = df.groupby(["run_id", "direction"], sort=False)
+
+    # Detect gaps: lags are only valid when consecutive rows are exactly one minute apart.
+    gap = g["timestamp"].diff() != pd.Timedelta(minutes=1)
+    df["_segment"] = gap.groupby([df["run_id"], df["direction"]]).cumsum()
+    seg = df.groupby(["run_id", "direction", "_segment"], sort=False)
+
+    def roll_sum(col: str, window: int) -> pd.Series:
+        return seg[col].transform(lambda s: s.rolling(window, min_periods=window).sum())
+
+    def lag(col: str, k: int) -> pd.Series:
+        return seg[col].shift(k)
+
+    out = pd.DataFrame(index=df.index)
+    out[["run_id", "timestamp", "direction"]] = df[["run_id", "timestamp", "direction"]]
+    out = pd.concat([out, calendar_features(df["timestamp"])], axis=1)
+    for d in DIRECTIONS:
+        out[f"dir_{d}"] = (df["direction"] == d).astype(int)
+
+    position = seg.cumcount()
+    enough = position >= history_minutes
+    out["arr_now"] = df["arrivals"]
+    out["arr_sum_5"] = roll_sum("arrivals", 5)
+    out["arr_sum_15"] = roll_sum("arrivals", 15)
+    # Arrivals in the last 5 minutes minus the 5 minutes before: is demand rising?
+    out["arr_trend_5"] = out["arr_sum_5"] - out["arr_sum_5"].groupby([df["run_id"], df["direction"], df["_segment"]]).shift(5)
+    out["veh_now"] = df["vehicle_count"]
+    out["veh_lag_5"] = lag("vehicle_count", 5)
+    out["veh_lag_15"] = lag("vehicle_count", 15)
+    out["queue_now"] = df["queue_length"]
+    out["queue_mean_5"] = seg["queue_length"].transform(lambda s: s.rolling(5, min_periods=5).mean())
+    out["queue_lag_5"] = lag("queue_length", 5)
+    out["queue_lag_15"] = lag("queue_length", 15)
+    out["max_queue_5"] = seg["max_queue"].transform(lambda s: s.rolling(5, min_periods=5).max())
+    out["green_share_5"] = roll_sum("green_duration", 5) / 300.0
+
+    # Neighbour features: demand on the other approaches of the same intersection at the same minute.
+    wide = out.pivot_table(index=["run_id", "timestamp"], columns="direction", values="arr_sum_5")
+    total = wide.sum(axis=1, min_count=len(DIRECTIONS))
+    key = pd.MultiIndex.from_frame(out[["run_id", "timestamp"]])
+    out["others_arr_sum_5"] = total.reindex(key).to_numpy() - out["arr_sum_5"].to_numpy()
+    opp_values = np.full(len(out), np.nan)
+    for d, o in OPPOSITE.items():
+        mask = (out["direction"] == d).to_numpy()
+        if o in wide.columns:
+            opp_values[mask] = wide[o].reindex(key[mask]).to_numpy()
+    out["opposite_arr_sum_5"] = opp_values
+
+    out.loc[~enough, LAG_COLUMNS] = np.nan
+
+    if with_targets:
+        for h in horizons:
+            future_arr = sum(seg["arrivals"].shift(-k) for k in range(1, h + 1))
+            out[f"y_arrivals_{h}"] = future_arr
+            out[f"y_vehicle_count_{h}"] = seg["vehicle_count"].shift(-h)
+            out[f"y_queue_{h}"] = seg["queue_length"].shift(-h)
+    return out
+
+
+def complete_rows(features: pd.DataFrame, columns: Sequence[str]) -> pd.DataFrame:
+    """Rows where all given columns are present."""
+    return features.dropna(subset=list(columns)).reset_index(drop=True)
+
+
+def split_by_date(df: pd.DataFrame, train_weeks: int, val_weeks: int, test_weeks: int
+                  ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, list[str]]]:
+    """Chronological split by calendar date: oldest -> train, then validation, newest -> test.
+
+    Whole days stay together, so no minute of a test day is ever seen in training.
+    """
+    dates = sorted(pd.to_datetime(df["timestamp"]).dt.date.unique())
+    n_train, n_val, n_test = train_weeks * 7, val_weeks * 7, test_weeks * 7
+    if len(dates) < n_train + n_val + n_test:
+        raise ValueError(f"Need {n_train + n_val + n_test} days of history, found {len(dates)}")
+    dates = dates[-(n_train + n_val + n_test):]
+    train_d, val_d, test_d = dates[:n_train], dates[n_train:n_train + n_val], dates[n_train + n_val:]
+    day = pd.to_datetime(df["timestamp"]).dt.date
+    window = {"train": [str(d) for d in train_d], "val": [str(d) for d in val_d], "test": [str(d) for d in test_d]}
+    return df[day.isin(train_d)], df[day.isin(val_d)], df[day.isin(test_d)], window
