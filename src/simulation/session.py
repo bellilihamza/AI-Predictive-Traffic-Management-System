@@ -48,7 +48,7 @@ class SimulationSession:
     def __init__(self, spec: Any, controller: TrafficController, controller_name: str, cfg: AppConfig, *,
                  seed: int = 42, drain_limit: float = 1800.0, predictor: Any | None = None,
                  tripinfo: Path | None = None, gui: bool = False, gui_delay_ms: int = 100,
-                 run_until_drained: bool = True) -> None:
+                 run_until_drained: bool = True, begin: float = 0.0) -> None:
         self.spec = spec
         self.cfg = cfg
         self.controller = controller
@@ -60,13 +60,14 @@ class SimulationSession:
         self.gui = gui
         self.gui_delay_ms = gui_delay_ms
         self.run_until_drained = run_until_drained
+        self.begin = float(begin)  # start mid-way through the demand period (seconds since spec start)
 
         self.collector = StepMetricsCollector()
         self.aggregator = MinuteAggregator(cfg.intersection.id, cfg.sumo.step_length)
         self.minute_rows: list[dict[str, Any]] = []
         self.actions: list[dict[str, Any]] = []
         self.predictions: list[dict[str, Any]] = []
-        self.safety = SafetyLayer(cfg.signal)
+        self.safety = SafetyLayer(cfg.signal, start_time=float(begin))
         self.prediction: Any | None = None
         self.unfinished = 0
         self.blocked = 0
@@ -85,6 +86,8 @@ class SimulationSession:
             "--no-warnings", "true",
             *self.cfg.sumo.extra_args,
         ]
+        if self.begin > 0:
+            args += ["--begin", str(self.begin)]
         if self.tripinfo is not None:
             args += ["--tripinfo-output", str(self.tripinfo), "--device.emissions.probability", "1"]
         if self.gui:
