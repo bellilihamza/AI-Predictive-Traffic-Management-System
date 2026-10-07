@@ -94,7 +94,7 @@ class AdaptiveControllerConfig:
 
 @dataclass(frozen=True)
 class PredictiveControllerConfig:
-    prediction_weight: float = 0.5   # pressure added per predicted arrival/minute of a phase group
+    prediction_weight: float = 0.25  # pressure added per predicted arrival/minute of a phase group
     horizon_min: int = 5             # which forecast horizon to use
     use_warmup: bool = True          # also use historical-average forecasts during warm-up
     model: str | None = None         # model id under models/prediction; None = most recent

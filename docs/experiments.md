@@ -125,10 +125,109 @@ Observations:
 * Webster plans are less fair across directions (Jain 0.77–0.95) because they deliberately give
   minor approaches short greens; the adaptive controller keeps per-direction waits more even.
 
+## 3. Milestone 2: predictive control on held-out synthetic days
+
+Setup (details in `docs/ai.md`): 5 weeks of synthetic history simulated under the adaptive
+controller; random forest `random_forest_v1` trained on weeks 1–3, selected on week 4
+(validation), refitted on weeks 1–4. Controllers are evaluated on **whole days (06:00–22:00)**
+of the validation week (tuning) and the test week (final), with SUMO seeds (base 101) that differ
+from those used to build the history (base 7). The demand of each day is regenerated from its
+seed, so it is the same demand realisation the model never saw during fitting.
+
+* `fixed_tuned` uses hourly Webster plans computed from the noise-free calendar profile
+  (a time-of-day plan, as a traffic engineer could build without sensors).
+* `predictive` = adaptive rules + `prediction_weight × predicted arrivals/min` per phase group
+  (`src/control/predictive.py`).
+
+Reproduce: `python scripts/evaluate_days.py --split val --controllers adaptive predictive --weights 0 0.25 0.5 1 2 --horizons 5 15`
+then `python scripts/evaluate_days.py --split test --controllers fixed fixed_tuned adaptive predictive`.
+
+### 3.1 Tuning on the validation week (2026-03-23 … 03-29)
+
+Full table: `experiments/day_evaluation/20261007-133053-val/summary.md`.
+
+| Predictive weight | Horizon | Avg wait (s) | Avg queue | Max queue | Worst dir wait (s) | Fairness |
+|---:|---:|---:|---:|---:|---:|---:|
+| adaptive | – | 7.64 | 3.26 | 25.4 | 9.10 | 0.97 |
+| 0 | 5 / 15 | 7.64 | 3.26 | 25.4 | 9.10 | 0.97 |
+| **0.25** | **5** | **7.36** | **3.11** | 25.3 | 9.36 | 0.97 |
+| 0.25 | 15 | 7.49 | 3.17 | 23.9 | 9.51 | 0.97 |
+| 0.5 | 5 | 7.93 | 3.37 | 27.0 | 11.53 | 0.93 |
+| 1 | 5 | 10.18 | 4.34 | 30.1 | 18.04 | 0.80 |
+| 2 | 5 | 15.55 | 6.62 | 38.4 | 31.45 | 0.69 |
+
+* Weight 0 reproduces adaptive exactly (sanity check of the implementation).
+* Only a small weight helps; from 0.5 upwards the anticipation term adds so much inertia that the
+  busier group keeps green too long, the other group waits longer and fairness drops sharply.
+* Selected on validation average wait: **weight 0.25, horizon 5 min** (now the default in
+  `configs/default.yaml`). The 5-minute horizon was slightly better than 15 minutes.
+
+### 3.2 Final comparison on the test week (2026-03-30 … 04-05)
+
+Full table: `experiments/day_evaluation/20261007-135433-test/summary.md`. Mean over 7 days
+(4 weekdays, Friday, Saturday, Sunday; 3 days with an injected incident).
+
+| Controller | Avg wait (s) | Avg queue | Max queue | Travel time (s) | Stops/veh | CO₂/veh (g) | Fairness | Worst dir wait (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| fixed (30/30) | 19.63 | 8.23 | 40.6 | 76.21 | 1.16 | 147.7 | 0.90 | 25.90 |
+| fixed_tuned (hourly Webster) | 10.67 | 4.37 | 32.9 | 65.96 | 1.02 | 132.0 | 0.91 | 15.46 |
+| adaptive | 6.44 | 2.57 | 21.3 | 59.70 | 0.81 | 122.7 | 0.99 | 7.18 |
+| predictive (w=0.25, h=5) | 6.30 | 2.50 | 22.6 | 59.22 | 0.77 | 121.7 | 0.98 | 7.66 |
+
+Time windows (avg wait in s; max queue in vehicles):
+
+| Window | fixed | fixed_tuned | adaptive | predictive |
+|---|---:|---:|---:|---:|
+| AM peak 07:00–09:30, wait | 13.94 | 15.54 | 7.28 | 7.38 |
+| PM peak 16:00–19:00, wait | 39.18 | 12.97 | 8.54 | 8.23 |
+| Incident windows (surge + 15 min), wait | 35.40 | 32.21 | 14.07 | 11.81 |
+| Incident windows, max queue | 43.7 | 35.3 | 20.7 | 16.7 |
+
+Predictive minus adaptive, per test day (negative = predictive lower):
+
+| Metric | Days predictive better | Mean difference |
+|---|---:|---:|
+| Avg wait | 5 / 7 | −0.14 s (−2.2 %) |
+| Avg queue | 6 / 7 | −0.06 veh (−2.5 %) |
+| Max queue | 3 / 7 | +1.3 veh |
+| Worst direction wait | 2 / 7 | +0.48 s |
+| PM peak wait | 5 / 7 | −0.31 s |
+| AM peak wait | 4 / 7 | +0.10 s |
+| Incident window wait | 3 / 3 | −2.26 s |
+
+### 3.3 What this does and does not show
+
+* **Both sensing controllers clearly beat both fixed-time plans** on these synthetic days
+  (adaptive −40 % average wait vs the hourly Webster plan).
+* **Prediction adds only a small improvement over reactive control**: about 2 % lower average
+  wait and queue, consistent on most days but small compared with day-to-day variation, and not
+  statistically established with 7 days (a sign test on 5/7 or 6/7 days is not significant).
+* The gain comes with a **cost in fairness and peak queues**: the worst-off direction waits a
+  little longer on 5 of 7 days and the maximum queue is not reduced on average.
+* The largest relative gains are in the **incident windows** (−16 % wait, −19 % max queue, all
+  3 days), but that is only 3 events. The incidents are not predictable from the calendar; a
+  plausible (unverified) explanation is that the recent-arrivals features pick up a surge's onset
+  before long queues form, so the forecast term shifts green towards it a little earlier.
+* The morning peak shows no benefit (+0.10 s), although it is the most regular, calendar-driven
+  pattern. A likely reason is that the reactive controller already handles a smooth ramp-up well
+  at this demand level (peaks at roughly 55–60 % of capacity).
+* So the hypothesis (spec §80) is **only weakly supported** in this setting: prediction helps a
+  little on average, not uniformly, and trades off some fairness. A good forecast (skill 0.78
+  vs persistence) did not translate into a large control gain (spec §77).
+* `fixed_tuned` is worse than the 30/30 plan in the morning peak. A likely cause (not verified in
+  detail): hourly plans average a peak that is concentrated within ~30 minutes, and Webster's
+  short 40 s cycles lose a larger share of time to the 8 s of intergreen than a 68 s cycle does,
+  leaving less spare capacity for the peak.
+
+Ideas worth testing next (not done): use predicted *queue growth* rather than arrivals, cap the
+anticipation term relative to current pressure, make the fairness limit prediction-aware, evaluate
+more days/seeds with confidence intervals, and test heavier demand where congestion builds up.
+
 ## Limitations
 
-* 3 seeds per scenario, no confidence intervals or significance tests yet.
+* 3 seeds per scenario (sections 1–2) and 7 days per split (section 3); no confidence intervals or significance tests yet.
 * One isolated intersection, passenger cars only, no pedestrians, permissive left turns.
-* Synthetic demand with stationary rates inside each window.
+* Synthetic demand: stationary rates inside each window (sections 1–2), smooth calendar profiles with independent noise (section 3).
+* The history used to train the model was collected under the adaptive controller.
 * Adaptive weights are not tuned. The 30/30 fixed plan of section 1 is untuned; section 2 adds a Webster-tuned baseline.
 * SUMO is a simulation and does not perfectly represent real driver behaviour.

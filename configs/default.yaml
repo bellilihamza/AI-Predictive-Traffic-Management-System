@@ -63,7 +63,7 @@ controllers:
   predictive:
     # Adaptive rules + anticipation: pressure += prediction_weight * predicted arrivals/min
     # of the phase group over the next horizon_min minutes. Tuned on validation days only.
-    prediction_weight: 0.5
+    prediction_weight: 0.25   # chosen on the validation week (docs/experiments.md section 3)
     horizon_min: 5
     use_warmup: true          # use the historical-average forecast before 15 min of history exist
     model: null               # e.g. random_forest_v1; null = most recently trained model

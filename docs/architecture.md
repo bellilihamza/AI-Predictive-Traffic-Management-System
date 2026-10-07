@@ -110,9 +110,38 @@ override the YAML.
 `InvalidTrafficStateError`, `InvalidSignalTransitionError`, `ConfigurationError`.
 They are raised, never swallowed.
 
+## Milestone 2 additions
+
+```text
+SUMO ─► TraciAdapter ─► TrafficState ─┬─► MinuteAggregator ─► SQLite (history)          src/database/
+                                      │
+                                      └─► TrafficPredictor ─► TrafficPrediction           src/prediction/inference.py
+                                            (same features as training)   │
+                                      TrafficState + TrafficPrediction ───┴─► PredictiveController ─► SafetyLayer
+```
+
+| Module | Responsibility |
+|---|---|
+| `src/control/webster.py` | Webster cycle/green calculation for the `fixed_tuned` baseline (time-of-day plans). |
+| `src/control/predictive.py` | Adaptive rules + `prediction_weight × predicted arrivals/min` per phase group. |
+| `src/traffic/aggregation.py` | Per-second `TrafficState` → one-minute rows per approach (source-agnostic). |
+| `src/traffic/prediction.py` | `TrafficPrediction`: model-independent forecast object passed to controllers. |
+| `src/simulation/demand.py`, `history.py`, `routes.py` | Calendar demand profiles, day files, simulate + store days. |
+| `src/database/` | SQLAlchemy models (spec §18 tables + `events`) and repository; SQLite by default. |
+| `src/prediction/` | Features/targets, chronological split, models, training, metrics, versioned registry, online predictor. |
+
+`SumoClient` has two backends: `traci` (socket, needed for sumo-gui) and `libsumo`
+(in-process, ~20× faster, headless only); `auto` picks libsumo for headless runs when
+installed. An integration test checks both produce identical states.
+
+`DirectionState` gained `arrivals` (vehicles entering the approach since the previous
+observation), a demand signal that depends much less on the controller than queues do.
+
+The controller interface did not change: `decide(state, prediction=None)`. The
+predictive controller receives a `TrafficPrediction`; all other controllers ignore it,
+and every controller still goes through the `SafetyLayer`.
+
 ## Not in this milestone
 
-Historical database, prediction models, predictive controller, RL, YOLO /
-tracking, backend API, dashboard and multi-intersection networks are later
-milestones (see `PROJECT_SPEC.md` §88–92). The controller interface already
-takes an optional `prediction` argument for the predictive controller.
+RL, YOLO / tracking, backend API, dashboard and multi-intersection networks are later
+milestones (see `PROJECT_SPEC.md` §88–92).

@@ -4,12 +4,12 @@ An AI traffic-light system that learns historical traffic patterns, predicts
 congestion and adjusts signal timing proactively, within safety and fairness
 constraints. The full specification is in [`PROJECT_SPEC.md`](PROJECT_SPEC.md).
 
-The project is built in milestones (spec §88–92). **Current status: milestone 1 complete.**
+The project is built in milestones (spec §88–92). **Current status: milestone 2 complete.**
 
 | Milestone | Content | Status |
 |---|---|---|
 | 1 | SUMO intersection + TraCI + `TrafficState` + fixed & adaptive controllers + safety layer + metrics | ✅ done |
-| 2 | Historical data + prediction model + predictive controller | not started |
+| 2 | Tuned fixed baseline + synthetic history (SQLite) + prediction models + predictive controller | ✅ done |
 | 3 | RL controller + comparison | not started |
 | 4 | YOLO + tracking → `TrafficState` from video | not started |
 | 5 | Dashboard + multi-intersection + advanced prediction | not started |
@@ -28,6 +28,11 @@ python -m src.simulation.scenario_runner --controller adaptive --scenario mornin
 
 # Run the tests
 python -m pytest
+
+# Milestone 2 pipeline
+python scripts/generate_history.py --weeks 5 --workers 4      # ~4 min, synthetic history -> datasets/traffic.db
+python -m src.prediction.train                                # trains and versions the forecast model
+python scripts/evaluate_days.py --split test --controllers fixed fixed_tuned adaptive predictive
 ```
 
 Linux / CI: `pip install -r requirements-dev.txt` (bundles SUMO via `eclipse-sumo`).
@@ -49,19 +54,36 @@ SUMO ─TraCI─► TraciAdapter ─► TrafficState ─► Controller ─► Sa
 * **Metrics**: waiting time, queue length (avg / max), travel time, stops, throughput, fuel, CO₂, fairness (Jain index over per-direction waits).
 * **Reproducible experiments**: experiment IDs, seeds, full parameter dump, per-step time series and an explained signal-action log.
 
-See [`docs/architecture.md`](docs/architecture.md) for the design and
-[`docs/experiments.md`](docs/experiments.md) for the measured fixed-vs-adaptive results.
+Milestone 2 adds:
+
+* **`fixed_tuned`**: Webster fixed-time plans from expected demand (a fair baseline), hourly on full days.
+* **Synthetic history**: 5 simulated weeks of calendar-driven demand with noise and random incidents,
+  stored per minute in SQLite (`scripts/generate_history.py`, `src/database/`).
+* **Prediction** (`src/prediction/`): persistence, historical average, ridge and random forest
+  forecasting arrivals, vehicle count and queue 5 and 15 minutes ahead; chronological split, versioned models.
+* **`PredictiveController`**: adaptive rules plus the forecast; weight tuned on validation days only.
+* **libsumo backend**: ~20× faster headless simulations with identical results.
+
+Results in short (synthetic test week): both sensing controllers beat both fixed-time plans
+clearly; prediction improves on reactive control by only ~2 % average wait, at a small cost in
+fairness. See [`docs/experiments.md`](docs/experiments.md) for all numbers and caveats,
+[`docs/ai.md`](docs/ai.md) for the data and models, and [`docs/architecture.md`](docs/architecture.md)
+for the design.
 
 ## Repository layout
 
 ```text
 configs/            default.yaml (all parameters), scenarios.yaml (synthetic demand)
 sumo/               networks/, traffic_lights/, scenarios/ (*.rou.xml), configurations/ (*.sumocfg)
-scripts/            build_network.py, generate_scenarios.py, compare_controllers.py
-src/traffic/        TrafficState, feature maths, per-step metrics
-src/simulation/     SUMO client, TraCI adapter, scenario runner
-src/control/        controller interface, safety layer, fixed and adaptive controllers
-src/evaluation/     trip metrics, fairness, comparison reports
+scripts/            build_network.py, generate_scenarios.py, compare_controllers.py,
+                    generate_history.py, evaluate_days.py
+src/traffic/        TrafficState, feature maths, per-step metrics, minute aggregation, TrafficPrediction
+src/simulation/     SUMO client (traci/libsumo), TraCI adapter, runner, demand + history generation
+src/control/        controller interface, safety layer, fixed / Webster, adaptive, predictive controllers
+src/database/       SQLAlchemy models and repository (SQLite by default)
+src/prediction/     features, models, training, evaluation, model registry, online predictor
+src/evaluation/     trip metrics, fairness, window metrics, comparison reports
+models/prediction/  trained model metadata and reports (binaries git-ignored, reproducible)
 tests/              unit/, integration/ (TraCI), simulation/ (end-to-end)
 experiments/        run outputs (per-run folders git-ignored) and comparison summaries
 docs/               architecture, setup, experiments
