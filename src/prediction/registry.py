@@ -33,17 +33,27 @@ def save_model(model: ForecastModel, models_dir: Path, metadata: dict[str, Any])
     return model_id, path
 
 
-def resolve_model_path(models_dir: Path, model_id: str | None = None) -> Path:
-    """Directory of ``model_id``, or of the most recently created model when None."""
+def resolve_model_path(models_dir: Path, model_id: str | None = None, network: str = "single") -> Path:
+    """Directory of ``model_id``, or of the most recently created model trained on ``network`` when None."""
     if model_id:
         path = models_dir / model_id
         if not (path / "model.joblib").is_file():
             raise FileNotFoundError(f"Model {model_id} not found in {models_dir} (train it with src.prediction.train)")
         return path
-    candidates = sorted(models_dir.glob("*/model.joblib"), key=lambda p: p.stat().st_mtime)
+    candidates = [p.parent for p in sorted(models_dir.glob("*/model.joblib"), key=lambda p: p.stat().st_mtime)
+                  if _network_of(p.parent) == network]
     if not candidates:
-        raise FileNotFoundError(f"No trained model in {models_dir}; run `python -m src.prediction.train`")
-    return candidates[-1].parent
+        hint = "" if network == "single" else f" --network {network}"
+        raise FileNotFoundError(f"No model trained on network {network!r} in {models_dir}; "
+                                f"run `python -m src.prediction.train{hint}`")
+    return candidates[-1]
+
+
+def _network_of(path: Path) -> str:
+    try:
+        return json.loads((path / "metadata.json").read_text(encoding="utf-8")).get("network", "single")
+    except (OSError, ValueError):
+        return "single"
 
 
 def load_model(path: Path) -> tuple[ForecastModel, dict[str, Any]]:

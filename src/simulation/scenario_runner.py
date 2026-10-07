@@ -96,8 +96,9 @@ def load_predictor(cfg: AppConfig, model_id: str | None = None, intersection_id:
     """Online predictor for the configured (or given) trained model and one intersection."""
     from src.prediction.inference import TrafficPredictor  # optional dependency: scikit-learn
 
-    return TrafficPredictor.from_registry(cfg.prediction.models_dir, model_id or cfg.controllers.predictive.model,
-                                          intersection_id or cfg.intersection.id)
+    default = cfg.net.prediction_model if len(cfg.net.ids) > 1 else cfg.controllers.predictive.model
+    return TrafficPredictor.from_registry(cfg.prediction.models_dir, model_id or default,
+                                          intersection_id or cfg.intersection.id, network=cfg.net)
 
 
 def build_controllers(name: str, cfg: AppConfig, spec: "SimulationSpec") -> TrafficController | dict[str, TrafficController]:

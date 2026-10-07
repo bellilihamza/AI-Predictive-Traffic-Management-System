@@ -74,6 +74,7 @@ class NetworkConfig:
     edge_file: str = "intersection.edg.xml"
     entries: Mapping[str, EntryConfig] = field(default_factory=dict)
     link_length_m: float = 300.0
+    prediction_model: str | None = None   # default forecast model trained on this network
 
     def __post_init__(self) -> None:
         if not self.intersections:
@@ -392,6 +393,7 @@ def load_network(name: str, template: IntersectionConfig | None = None) -> Netwo
             edge_file=raw.get("edge_file", f"{name}.edg.xml"),
             entries={k: EntryConfig(**v) for k, v in (raw.get("entries") or {}).items()},
             link_length_m=float(raw.get("link_length_m", 300.0)),
+            prediction_model=raw.get("prediction_model"),
         )
     except (KeyError, TypeError) as exc:
         raise ConfigurationError(f"Invalid network file {path}: {exc}") from exc

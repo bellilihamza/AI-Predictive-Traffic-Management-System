@@ -16,7 +16,7 @@ from sklearn.linear_model import Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from src.prediction.features import CALENDAR_COLUMNS, FEATURE_COLUMNS
+from src.prediction.features import FEATURE_COLUMNS
 
 
 class ForecastModel(ABC):
@@ -65,6 +65,8 @@ class PersistenceModel(ForecastModel):
 class HistoricalAverageModel(ForecastModel):
     """Mean of each target in the training data for (day kind, direction, 15-min slot of day).
 
+    On a network (``junction_*`` columns present) the key also includes the junction.
+
     Needs no recent history, so it also serves as the warm-up fallback online.
     """
 
@@ -80,14 +82,27 @@ class HistoricalAverageModel(ForecastModel):
     def _keys(self, X: pd.DataFrame) -> pd.DataFrame:
         day_kind = np.select([X["dow"] <= 3, X["dow"] == 4, X["dow"] == 5], ["weekday", "friday", "saturday"], "sunday")
         direction = X[[c for c in X.columns if c.startswith("dir_")]].idxmax(axis=1).str.removeprefix("dir_")
-        return pd.DataFrame({"day_kind": day_kind, "direction": direction.to_numpy(),
+        keys = pd.DataFrame({"day_kind": day_kind, "direction": direction.to_numpy(),
                              "slot": (X["minute_of_day"] // self.slot_minutes).to_numpy()}, index=X.index)
+        if self._by_junction:
+            keys.insert(0, "junction", X[self._junction_cols].idxmax(axis=1).str.removeprefix("junction_").to_numpy())
+        return keys
+
+    @property
+    def _junction_cols(self) -> list[str]:
+        return getattr(self, "junction_columns", [])
+
+    @property
+    def _by_junction(self) -> bool:
+        return bool(self._junction_cols)
 
     def fit(self, X: pd.DataFrame, y: pd.DataFrame) -> "HistoricalAverageModel":
         self.targets = list(y.columns)
+        self.junction_columns = [c for c in X.columns if c.startswith("junction_")]
         data = pd.concat([self._keys(X), y], axis=1)
-        self.table = data.groupby(["day_kind", "direction", "slot"])[self.targets].mean()
-        self.fallback = data.groupby("direction")[self.targets].mean()
+        group = ["junction", "direction"] if self._by_junction else ["direction"]
+        self.table = data.groupby(group[:-1] + ["day_kind", "direction", "slot"])[self.targets].mean()
+        self.fallback = data.groupby(group)[self.targets].mean()
         return self
 
     def predict(self, X: pd.DataFrame) -> pd.DataFrame:
@@ -98,7 +113,10 @@ class HistoricalAverageModel(ForecastModel):
         pred = self.table.reindex(idx).set_axis(X.index)
         missing = pred.isna().any(axis=1)
         if missing.any():
-            pred.loc[missing] = self.fallback.reindex(keys.loc[missing, "direction"]).to_numpy()
+            group = ["junction", "direction"] if self._by_junction else ["direction"]
+            fallback_key = pd.MultiIndex.from_frame(keys.loc[missing, group]) if self._by_junction \
+                else keys.loc[missing, "direction"]
+            pred.loc[missing] = self.fallback.reindex(fallback_key).to_numpy()
         return pred[self.targets]
 
     def params(self) -> dict[str, Any]:
@@ -129,14 +147,16 @@ class SklearnModel(ForecastModel):
 
 
 def make_models(random_state: int = 42, ridge_alpha: float = 1.0,
-                rf_params: dict[str, Any] | None = None) -> list[ForecastModel]:
-    """The candidate models compared in training."""
+                rf_params: dict[str, Any] | None = None,
+                features: Sequence[str] = FEATURE_COLUMNS) -> list[ForecastModel]:
+    """The candidate models compared in training (the regressors use ``features``)."""
     rf_params = {"n_estimators": 100, "max_depth": 14, "min_samples_leaf": 5, **(rf_params or {})}
     return [
         PersistenceModel(),
         HistoricalAverageModel(),
-        SklearnModel("ridge", make_pipeline(StandardScaler(), Ridge(alpha=ridge_alpha))),
-        SklearnModel("random_forest", RandomForestRegressor(random_state=random_state, n_jobs=-1, **rf_params)),
+        SklearnModel("ridge", make_pipeline(StandardScaler(), Ridge(alpha=ridge_alpha)), features),
+        SklearnModel("random_forest", RandomForestRegressor(random_state=random_state, n_jobs=-1, **rf_params),
+                     features),
     ]
 
 

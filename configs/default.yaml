@@ -71,7 +71,7 @@ controllers:
     prediction_weight: 0.25   # chosen on the validation week (docs/experiments.md section 3)
     horizon_min: 5
     use_warmup: true          # use the historical-average forecast before 15 min of history exist
-    model: null               # e.g. random_forest_v1; null = most recently trained model
+    model: null               # e.g. random_forest_v1; null = most recent model trained on this network
   rl:
     model: null               # PPO policy id for `rl` (e.g. ppo_v1); null = latest ppo_v*
     model_pred: null          # policy for `rl_pred` (observation includes forecasts); null = latest ppo_pred_v*

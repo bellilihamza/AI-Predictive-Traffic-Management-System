@@ -7,6 +7,9 @@ Usage:
     python scripts/evaluate_days.py --split test --controllers fixed fixed_tuned adaptive predictive
     # including the RL policies (needs requirements-rl.txt and trained policies in models/rl)
     python scripts/evaluate_days.py --split test --controllers adaptive predictive rl rl_pred
+    # 2x2 grid; predictive also with the ablation model (no neighbour features)
+    python scripts/evaluate_days.py --network grid --split test \
+        --controllers fixed_tuned fixed_coordinated adaptive predictive --compare-models random_forest_grid_local_v1
 
 Days come from the prediction model's metadata (validation or test dates), so
 evaluation days are never days the model was fitted on. The demand of each day
@@ -33,7 +36,7 @@ from src.config import AppConfig, load_config  # noqa: E402
 from src.evaluation.metrics import parse_tripinfo, window_metrics  # noqa: E402
 from src.logging_config import setup_logging  # noqa: E402
 from src.prediction.registry import load_model, resolve_model_path  # noqa: E402
-from src.simulation.history import day_seed, prepare_day  # noqa: E402
+from src.simulation.history import day_seed, prepare_any_day  # noqa: E402
 from src.simulation.scenario_runner import load_predictor, run_simulation  # noqa: E402
 
 WINDOWS = {"am_peak": (time(7, 0), time(9, 30)), "pm_peak": (time(16, 0), time(19, 0))}
@@ -42,8 +45,42 @@ SUMMARY_METRICS = ["avg_waiting_time", "avg_queue_length", "max_queue_length", "
                    "throughput_per_hour", "avg_co2_g", "fairness_jain_wait", "worst_direction_avg_wait"]
 
 
-def variant_label(controller: str, weight: float | None, horizon: int | None) -> str:
-    return controller if weight is None else f"{controller}(w={weight:g},h={horizon})"
+def variant_label(controller: str, weight: float | None, horizon: int | None, model: str | None = None) -> str:
+    label = controller if weight is None else f"{controller}(w={weight:g},h={horizon})"
+    return label if model is None else f"{label}[{model}]"
+
+
+def incident_window(inc) -> tuple[float, float]:
+    """(start_s, end_s) of a single-intersection Incident or a network entry incident (dict)."""
+    return (inc["start_s"], inc["end_s"]) if isinstance(inc, dict) else (inc.start_s, inc.end_s)
+
+
+def propagation(cfg: AppConfig, inc: dict, minute_rows: list[dict]) -> dict[str, float]:
+    """Does an entry surge reach the next junction? Arrivals and queue on the surged entry approach and on the
+    downstream link (straight on), during the surge relative to the 30 minutes before it."""
+    net = cfg.net
+    entry = net.entries[inc["entry"]]
+    heading_to = {"north": "south", "south": "north", "east": "west", "west": "east"}[entry.direction]
+    downstream = next((j for j in net.ids if net.upstream(j, entry.direction) == entry.junction), None)
+    out: dict[str, float] = {}
+    targets = {"entry": (entry.junction, entry.direction)}
+    if downstream is not None:
+        targets["downstream"] = (downstream, entry.direction)   # e.g. A north -> C north (vehicles heading south)
+    start, end = inc["start_s"] / 60, inc["end_s"] / 60
+    for name, (junction, direction) in targets.items():
+        rows = [r for r in minute_rows if r["intersection_id"] == junction and r["direction"] == direction]
+        during = [r for r in rows if start <= r["sim_minute"] < end]
+        before = [r for r in rows if start - 30 <= r["sim_minute"] < start]
+        for k in ("arrivals", "queue_length"):
+            d, b = _mean_of(during, k), _mean_of(before, k)
+            out[f"{name}_{k}_ratio"] = d / b if b else float("nan")
+    out["downstream_junction"] = downstream or ""
+    out["heading"] = heading_to
+    return out
+
+
+def _mean_of(rows: list[dict], key: str) -> float:
+    return sum(r[key] for r in rows) / len(rows) if rows else 0.0
 
 
 def with_predictive(cfg: AppConfig, weight: float, horizon: int) -> AppConfig:
@@ -52,17 +89,21 @@ def with_predictive(cfg: AppConfig, weight: float, horizon: int) -> AppConfig:
 
 
 def run_job(day_iso: str, controller: str, weight: float | None, horizon: int | None, model_id: str,
-            demand_seed: int, sumo_seed_base: int, out_root: str) -> dict:
-    cfg = load_config()
+            demand_seed: int, sumo_seed_base: int, out_root: str, network: str = "single",
+            label_model: bool = False) -> dict:
+    cfg = load_config().with_network(network)
     if weight is not None:
         cfg = with_predictive(cfg, weight, horizon)
     day = date.fromisoformat(day_iso)
-    label = variant_label(controller, weight, horizon)
+    label = variant_label(controller, weight, horizon, model_id if label_model else None)
     run_dir = Path(out_root) / "runs" / day_iso
-    demand, spec = prepare_day(day, demand_seed, cfg, out_dir=run_dir / "demand")
-    predictor = load_predictor(cfg, model_id) if controller in ("predictive", "rl_pred") else None
+    demand, spec = prepare_any_day(day, demand_seed, cfg, out_dir=run_dir / "demand")
+    predictor = None
+    if controller in ("predictive", "rl_pred"):
+        predictor = ({i: load_predictor(cfg, model_id, i) for i in cfg.net.ids} if len(cfg.net.ids) > 1
+                     else load_predictor(cfg, model_id))
     seed = day_seed(sumo_seed_base, day)
-    safe = label.replace("(", "_").replace(")", "").replace(",", "_").replace("=", "")
+    safe = label.replace("(", "_").replace(")", "").replace(",", "_").replace("=", "").replace("[", "_").replace("]", "")
     result = run_simulation(controller, spec, seed=seed, cfg=cfg, output_root=run_dir, predictor=predictor,
                             experiment_id=f"EVAL-{day_iso}-{safe}", write_timeseries=False)
 
@@ -77,9 +118,16 @@ def run_job(day_iso: str, controller: str, weight: float | None, horizon: int | 
         e = (datetime.combine(day, end) - epoch).total_seconds()
         for k, v in window_metrics(trips, result.minute_rows, s, e).items():
             row[f"{name}_{k}"] = v
-    for k, v in (window_metrics(trips, result.minute_rows, demand.incidents[0].start_s,
-                                demand.incidents[0].end_s + INCIDENT_AFTER_S).items() if demand.incidents else []):
-        row[f"incident_{k}"] = v
+    if demand.incidents:
+        s, e = incident_window(demand.incidents[0])
+        for k, v in window_metrics(trips, result.minute_rows, s, e + INCIDENT_AFTER_S).items():
+            row[f"incident_{k}"] = v
+        if isinstance(demand.incidents[0], dict):
+            for k, v in propagation(cfg, demand.incidents[0], result.minute_rows).items():
+                row[f"propagation_{k}"] = v
+    for k, v in result.metrics.items():
+        if k.startswith("avg_queue_") and k != "avg_queue_length":   # per junction on a network
+            row[k] = v
     (result.output_dir / "tripinfo.xml").unlink(missing_ok=True)
     return row
 
@@ -127,6 +175,12 @@ def summarise(runs: pd.DataFrame) -> str:
     if not inc.empty:
         lines += table(inc, [f"incident_{k}" for k in ("avg_waiting_time", "avg_queue", "max_queue", "avg_travel_time")],
                        "Incident windows (surge + 15 min)")
+    junction_cols = [c for c in runs.columns if c.startswith("avg_queue_") and c != "avg_queue_length"]
+    if junction_cols:
+        lines += table(runs, junction_cols, "Mean queue per junction (halted vehicles, all approaches)")
+    prop_cols = [c for c in runs.columns if c.startswith("propagation_") and c.endswith("_ratio")]
+    if prop_cols and not inc.empty:
+        lines += table(inc, prop_cols, "Surge propagation: incident window / 30 min before (entry vs downstream link)")
     lines += paired_vs(runs, "adaptive")
     for dt, part in runs.groupby("day_type"):
         lines += table(part, ["avg_waiting_time", "avg_queue_length", "max_queue_length", "avg_travel_time"],
@@ -141,7 +195,10 @@ def main() -> None:
     parser.add_argument("--weights", nargs="*", type=float, default=None,
                         help="predictive prediction_weight values to try (default: config value)")
     parser.add_argument("--horizons", nargs="*", type=int, default=None, help="predictive horizons to try")
-    parser.add_argument("--model", default=None, help="prediction model id (default: config / most recent)")
+    parser.add_argument("--model", default=None, help="prediction model id (default: config / network default)")
+    parser.add_argument("--compare-models", nargs="*", default=[],
+                        help="further prediction models to run the predictive controller with")
+    parser.add_argument("--network", default="single", help="single or a network in configs/networks/")
     parser.add_argument("--days", nargs="*", default=None, help="explicit ISO dates (overrides --split)")
     parser.add_argument("--demand-seed", type=int, default=2026, help="must match the history generation")
     parser.add_argument("--sumo-seed", type=int, default=101, help="differs from the history seed on purpose")
@@ -149,42 +206,46 @@ def main() -> None:
     args = parser.parse_args()
 
     setup_logging("WARNING")
-    cfg = load_config()
-    model_path = resolve_model_path(cfg.prediction.models_dir, args.model or cfg.controllers.predictive.model)
+    cfg = load_config().with_network(args.network)
+    default_model = cfg.net.prediction_model if len(cfg.net.ids) > 1 else cfg.controllers.predictive.model
+    model_path = resolve_model_path(cfg.prediction.models_dir, args.model or default_model, args.network)
     _, meta = load_model(model_path)
     days = args.days or meta["data_window"][args.split]
     weights = args.weights if args.weights else [cfg.controllers.predictive.prediction_weight]
     horizons = args.horizons if args.horizons else [cfg.controllers.predictive.horizon_min]
 
-    out = cfg.paths.experiments_dir / "day_evaluation" / f"{datetime.now():%Y%m%d-%H%M%S}-{args.split}"
+    suffix = args.split if args.network == "single" else f"{args.network}-{args.split}"
+    out = cfg.paths.experiments_dir / "day_evaluation" / f"{datetime.now():%Y%m%d-%H%M%S}-{suffix}"
     out.mkdir(parents=True, exist_ok=True)
+    models = [meta["model_id"], *args.compare_models]
     jobs = []
     for day in days:
         for c in args.controllers:
             if c == "predictive":
-                jobs += [(day, c, w, h) for w in weights for h in horizons]
+                jobs += [(day, c, w, h, m) for w in weights for h in horizons for m in models]
             else:
-                jobs.append((day, c, None, None))
+                jobs.append((day, c, None, None, meta["model_id"]))
     print(f"{len(days)} days ({args.split}) x {len(jobs) // len(days)} controllers = {len(jobs)} runs, "
           f"model {meta['model_id']}", flush=True)
 
     rows = []
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
-        futures = [pool.submit(run_job, d, c, w, h, meta["model_id"], args.demand_seed, args.sumo_seed, str(out))
-                   for d, c, w, h in jobs]
+        futures = [pool.submit(run_job, d, c, w, h, m, args.demand_seed, args.sumo_seed, str(out), args.network,
+                               len(models) > 1) for d, c, w, h, m in jobs]
         for i, fut in enumerate(as_completed(futures), 1):
             row = fut.result()
             rows.append(row)
-            print(f"[{i}/{len(jobs)}] {row['day']} {row['controller']:<26} wait={row['avg_waiting_time']:.2f}s "
+            print(f"[{i}/{len(jobs)}] {row['day']} {row['controller']:<40} wait={row['avg_waiting_time']:.2f}s "
                   f"queue={row['avg_queue_length']:.2f} maxq={row['max_queue_length']}", flush=True)
 
     runs = pd.DataFrame(rows).sort_values(["day", "controller"])
     runs.to_csv(out / "runs.csv", index=False)
     header = [f"# Day evaluation: {args.split} days {days[0]}..{days[-1]}", "",
-              f"SYNTHETIC / SIMULATED. Prediction model {meta['model_id']}. SUMO seed base {args.sumo_seed}, "
+              f"SYNTHETIC / SIMULATED. Network {args.network}. Prediction model(s) {', '.join(models)}. "
+              f"SUMO seed base {args.sumo_seed}, "
               f"demand seed {args.demand_seed}.", ""]
     (out / "summary.md").write_text("\n".join(header) + summarise(runs) + "\n", encoding="utf-8")
-    (out / "config.json").write_text(json.dumps({**vars(args), "days": days, "model": meta["model_id"]}, indent=2),
+    (out / "config.json").write_text(json.dumps({**vars(args), "days": days, "models": models}, indent=2),
                                      encoding="utf-8")
     print("\n".join(header) + summarise(runs))
     print(f"Results written to {out}")

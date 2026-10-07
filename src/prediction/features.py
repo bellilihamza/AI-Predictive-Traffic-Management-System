@@ -4,21 +4,31 @@ The same function builds training rows from the database and the live
 feature row inside :class:`src.prediction.inference.TrafficPredictor`, so
 training and inference cannot drift apart.
 
-Conventions (per run and approach, minute index t = the last complete minute):
+Conventions (per run, intersection and approach; minute index t = the last complete minute):
 * features only use minutes <= t;
 * ``y_arrivals_{h}`` = arrivals in minutes t+1 .. t+h (demand over the next h minutes);
 * ``y_vehicle_count_{h}`` / ``y_queue_{h}`` = mean value during minute t+h.
 Lags and targets never cross a run (day) boundary.
+
+On a multi-intersection network (``network`` given) every row also gets a
+one-hot of its junction and a simple neighbour feature (spec section 24): for
+an internal approach (a link from another junction U) the recent arrivals,
+queue and green share of U's in-line approach - the stream that continues
+straight on towards this junction. External arms get ``is_internal = 0`` and
+zeros.
 """
 
 from __future__ import annotations
 
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 import pandas as pd
 
 from src.traffic.state import Direction
+
+if TYPE_CHECKING:
+    from src.config import NetworkConfig
 
 DIRECTIONS = [d.value for d in Direction]
 TARGET_KINDS = ("arrivals", "vehicle_count", "queue")
@@ -31,7 +41,24 @@ LAG_COLUMNS = [
     "green_share_5", "others_arr_sum_5", "opposite_arr_sum_5",
 ]
 FEATURE_COLUMNS = CALENDAR_COLUMNS + DIRECTION_COLUMNS + LAG_COLUMNS
+NEIGHBOUR_COLUMNS = ["is_internal", "upstream_arr_sum_5", "upstream_queue_mean_5", "upstream_green_share_5"]
 OPPOSITE = {"north": "south", "south": "north", "east": "west", "west": "east"}
+KEYS = ["run_id", "intersection_id", "direction"]
+
+
+def is_network(network: "NetworkConfig | None") -> bool:
+    return network is not None and len(network.ids) > 1
+
+
+def junction_columns(network: "NetworkConfig | None") -> list[str]:
+    return [f"junction_{i}" for i in network.ids] if is_network(network) else []
+
+
+def feature_columns(network: "NetworkConfig | None" = None, neighbours: bool = True) -> list[str]:
+    """Model inputs: FEATURE_COLUMNS on one intersection; plus junction one-hot (and neighbour features) on a network."""
+    if not is_network(network):
+        return list(FEATURE_COLUMNS)
+    return FEATURE_COLUMNS + junction_columns(network) + (NEIGHBOUR_COLUMNS if neighbours else [])
 
 
 def target_columns(horizons: Sequence[int]) -> list[str]:
@@ -53,26 +80,31 @@ def calendar_features(timestamps: pd.Series) -> pd.DataFrame:
 
 
 def build_features(obs: pd.DataFrame, horizons: Sequence[int] = (5, 15), with_targets: bool = True,
-                   history_minutes: int = 15) -> pd.DataFrame:
+                   history_minutes: int = 15, network: "NetworkConfig | None" = None) -> pd.DataFrame:
     """Features (and optionally targets) for every observation row.
 
     ``obs`` needs columns run_id, timestamp, direction, arrivals, vehicle_count,
-    queue_length, max_queue, green_duration. Rows without enough history get
-    NaN lag features; drop them with :func:`complete_rows`.
+    queue_length, max_queue, green_duration (and intersection_id on a network).
+    Rows without enough history get NaN lag features; drop them with
+    :func:`complete_rows`.
     """
     required = {"run_id", "timestamp", "direction", "arrivals", "vehicle_count", "queue_length",
                 "max_queue", "green_duration"}
     missing = required - set(obs.columns)
     if missing:
         raise ValueError(f"observations are missing columns: {sorted(missing)}")
+    if "intersection_id" not in obs.columns:
+        if is_network(network):
+            raise ValueError("observations of a network need an intersection_id column")
+        obs = obs.assign(intersection_id="")
 
-    df = obs.sort_values(["run_id", "direction", "timestamp"]).reset_index(drop=True)
-    g = df.groupby(["run_id", "direction"], sort=False)
+    df = obs.sort_values(KEYS + ["timestamp"]).reset_index(drop=True)
+    g = df.groupby(KEYS, sort=False)
 
     # Detect gaps: lags are only valid when consecutive rows are exactly one minute apart.
     gap = g["timestamp"].diff() != pd.Timedelta(minutes=1)
-    df["_segment"] = gap.groupby([df["run_id"], df["direction"]]).cumsum()
-    seg = df.groupby(["run_id", "direction", "_segment"], sort=False)
+    df["_segment"] = gap.groupby([df[k] for k in KEYS]).cumsum()
+    seg = df.groupby(KEYS + ["_segment"], sort=False)
 
     def roll_sum(col: str, window: int) -> pd.Series:
         return seg[col].transform(lambda s: s.rolling(window, min_periods=window).sum())
@@ -81,7 +113,8 @@ def build_features(obs: pd.DataFrame, horizons: Sequence[int] = (5, 15), with_ta
         return seg[col].shift(k)
 
     out = pd.DataFrame(index=df.index)
-    out[["run_id", "timestamp", "direction"]] = df[["run_id", "timestamp", "direction"]]
+    out[["run_id", "intersection_id", "timestamp", "direction"]] = df[["run_id", "intersection_id", "timestamp",
+                                                                     "direction"]]
     out = pd.concat([out, calendar_features(df["timestamp"])], axis=1)
     for d in DIRECTIONS:
         out[f"dir_{d}"] = (df["direction"] == d).astype(int)
@@ -92,7 +125,7 @@ def build_features(obs: pd.DataFrame, horizons: Sequence[int] = (5, 15), with_ta
     out["arr_sum_5"] = roll_sum("arrivals", 5)
     out["arr_sum_15"] = roll_sum("arrivals", 15)
     # Arrivals in the last 5 minutes minus the 5 minutes before: is demand rising?
-    out["arr_trend_5"] = out["arr_sum_5"] - out["arr_sum_5"].groupby([df["run_id"], df["direction"], df["_segment"]]).shift(5)
+    out["arr_trend_5"] = out["arr_sum_5"] - out["arr_sum_5"].groupby([df[k] for k in KEYS + ["_segment"]]).shift(5)
     out["veh_now"] = df["vehicle_count"]
     out["veh_lag_5"] = lag("vehicle_count", 5)
     out["veh_lag_15"] = lag("vehicle_count", 15)
@@ -104,9 +137,9 @@ def build_features(obs: pd.DataFrame, horizons: Sequence[int] = (5, 15), with_ta
     out["green_share_5"] = roll_sum("green_duration", 5) / 300.0
 
     # Neighbour features: demand on the other approaches of the same intersection at the same minute.
-    wide = out.pivot_table(index=["run_id", "timestamp"], columns="direction", values="arr_sum_5")
+    wide = out.pivot_table(index=["run_id", "intersection_id", "timestamp"], columns="direction", values="arr_sum_5")
     total = wide.sum(axis=1, min_count=len(DIRECTIONS))
-    key = pd.MultiIndex.from_frame(out[["run_id", "timestamp"]])
+    key = pd.MultiIndex.from_frame(out[["run_id", "intersection_id", "timestamp"]])
     out["others_arr_sum_5"] = total.reindex(key).to_numpy() - out["arr_sum_5"].to_numpy()
     opp_values = np.full(len(out), np.nan)
     for d, o in OPPOSITE.items():
@@ -114,6 +147,9 @@ def build_features(obs: pd.DataFrame, horizons: Sequence[int] = (5, 15), with_ta
         if o in wide.columns:
             opp_values[mask] = wide[o].reindex(key[mask]).to_numpy()
     out["opposite_arr_sum_5"] = opp_values
+
+    if is_network(network):
+        _add_network_features(out, network)
 
     out.loc[~enough, LAG_COLUMNS] = np.nan
 
@@ -124,6 +160,21 @@ def build_features(obs: pd.DataFrame, horizons: Sequence[int] = (5, 15), with_ta
             out[f"y_vehicle_count_{h}"] = seg["vehicle_count"].shift(-h)
             out[f"y_queue_{h}"] = seg["queue_length"].shift(-h)
     return out
+
+
+def _add_network_features(out: pd.DataFrame, network: "NetworkConfig") -> None:
+    """Junction one-hot and the upstream (in-line approach of the feeding junction) features, in place."""
+    for col, i in zip(junction_columns(network), network.ids):
+        out[col] = (out["intersection_id"] == i).astype(int)
+    upstream_of = {(j, d): network.upstream(j, d) for j in network.ids for d in DIRECTIONS}
+    upstream = [upstream_of.get((j, d)) for j, d in zip(out["intersection_id"], out["direction"])]
+    internal = np.array([u is not None for u in upstream])
+    out["is_internal"] = internal.astype(int)
+    source = out.set_index(KEYS + ["timestamp"])[["arr_sum_5", "queue_mean_5", "green_share_5"]]
+    key = pd.MultiIndex.from_arrays([out["run_id"], [u or "" for u in upstream], out["direction"], out["timestamp"]])
+    values = source.reindex(key)
+    for col in ("arr_sum_5", "queue_mean_5", "green_share_5"):
+        out[f"upstream_{col}"] = np.where(internal, values[col].to_numpy(), 0.0)
 
 
 def complete_rows(features: pd.DataFrame, columns: Sequence[str]) -> pd.DataFrame:
