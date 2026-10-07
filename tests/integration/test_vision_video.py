@@ -1,0 +1,160 @@
+"""Video pipeline end to end on a small synthetic video (needs OpenCV; YOLO only in the last test)."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from src.config import VisionConfig, load_config
+from src.control.adaptive import AdaptiveController
+from src.control.safety import validate_sequence
+from src.errors import VideoReadError, VisionModelUnavailableError
+from src.traffic.aggregation import MinuteAggregator
+from src.traffic.state import Direction, SignalPhase
+from src.vision.camera import parse_camera
+from src.vision.tracker import Track
+from src.vision.video_processor import ShadowSignal, VideoReader, VideoTrafficSource
+
+pytestmark = pytest.mark.vision
+CFG = load_config(env={})
+
+
+def adaptive_shadow() -> ShadowSignal:
+    return ShadowSignal(AdaptiveController(CFG.controllers.adaptive, CFG.signal), "adaptive", CFG.signal)
+
+FPS = 10
+W, H = 400, 400
+
+
+def write_video(path: Path, seconds: int = 90) -> None:
+    """A white car (20x20) drives down the north approach, waits 40 s before the stop line, then leaves."""
+    import cv2
+
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), FPS, (W, H))
+    for i in range(seconds * FPS):
+        t = i / FPS
+        frame = np.zeros((H, W, 3), dtype=np.uint8)
+        if t < 10:
+            y = 20 + 13 * t           # 13 px/s = 6.5 m/s with 0.5 m/px
+        elif t < 50:
+            y = 150                   # waiting at the stop line
+        else:
+            y = 150 + 20 * (t - 50)   # leaves through the junction
+        if y < H + 20:
+            cv2.rectangle(frame, (165, int(y) - 20), (185, int(y)), (255, 255, 255), -1)
+        writer.write(frame)
+    writer.release()
+
+
+class BlobTracker:
+    """Stands in for YOLO + ByteTrack: one white blob = vehicle 1."""
+
+    def reset(self) -> None:
+        pass
+
+    def update(self, frame) -> list[Track]:
+        ys, xs = np.nonzero(frame[:, :, 0] > 200)
+        if len(xs) == 0:
+            return []
+        return [Track(1, "car", (float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())))]
+
+
+CAMERA = {
+    "intersection_id": "CAM1", "start_time": "2020-04-01T08:00:00", "metres_per_pixel": 0.5,
+    "approaches": {"north": {"polygon": [[150, 0], [200, 0], [200, 155], [150, 155]],
+                             "stop_line": [[150, 155], [200, 155]], "capacity": 10}},
+}
+
+
+def test_video_to_traffic_states(tmp_path):
+    video = tmp_path / "synthetic.avi"
+    write_video(video)
+    camera = parse_camera({**CAMERA, "video": str(video)}, "synthetic")
+    shadow = adaptive_shadow()
+    source = VideoTrafficSource(camera, VisionConfig(), BlobTracker(), shadow)
+    states = list(source.states())
+
+    assert len(states) == 89 and all(s.source == "CAMERA" for s in states)
+    assert states[0].timestamp == "2020-04-01T08:00:01"
+    assert states[0].metadata["signal_observed"] is False
+    assert states[0].metadata["observed_directions"] == ["north"]
+    north = [s.intersection()[Direction.NORTH] for s in states]
+    assert sum(n.arrivals for n in north) == 1 and sum(n.throughput for n in north) == 1
+    assert north[30].queue_length == 1 and north[30].vehicle_count == 1      # waiting at t = 31 s
+    assert north[30].waiting_time > 15
+    assert north[5].queue_length == 0 and north[5].average_speed > 3        # moving at t = 6 s
+    assert north[70].vehicle_count == 0                                      # gone after crossing
+    assert source.stats.frames_processed == 900
+
+    # The shadow controller reacts to the camera queue, through the safety layer only.
+    validate_sequence([SignalPhase.NS_GREEN] + [SignalPhase(a["phase"]) for a in shadow.actions])
+    assert all(a["advisory"] for a in shadow.actions)
+    # The same minute aggregation as for SUMO works on camera states.
+    agg = MinuteAggregator("CAM1")
+    rows = [r for s in states for r in agg.add(s)]
+    assert {r["direction"] for r in rows} == {d.value for d in Direction}
+    assert sum(r["arrivals"] for r in rows if r["direction"] == "north") == 1
+
+
+def test_frame_stride(tmp_path):
+    video = tmp_path / "synthetic.avi"
+    write_video(video, seconds=12)
+    camera = parse_camera({**CAMERA, "video": str(video)}, "synthetic")
+    shadow = adaptive_shadow()
+    source = VideoTrafficSource(camera, VisionConfig(frame_stride=5), BlobTracker(), shadow)
+    states = list(source.states())
+    assert source.stats.frames_processed == 24 and len(states) == 11
+    assert sum(s.intersection()[Direction.NORTH].arrivals for s in states) == 1
+
+
+def test_unreadable_videos_raise(tmp_path):
+    with pytest.raises(VideoReadError, match="not found"):
+        VideoReader(tmp_path / "missing.mp4")
+    broken = tmp_path / "broken.mp4"
+    broken.write_bytes(b"\x00\x00\x00\x18ftypmp42 this is not a video")
+    with pytest.raises(VideoReadError):
+        reader = VideoReader(broken, fps=10)
+        list(reader.frames())
+
+
+def test_missing_weights_raise(tmp_path):
+    from src.vision.detector import YoloDetector
+
+    with pytest.raises(VisionModelUnavailableError):
+        YoloDetector(VisionConfig(model=str(tmp_path / "no_such_weights.pt")))
+
+
+def test_yolo_detects_vehicles_on_sample_image():
+    """Real YOLO (weights fetched on first use) on the street photo shipped with ultralytics."""
+    from ultralytics.utils import ASSETS
+
+    from src.vision.detector import YoloDetector
+
+    try:
+        detector = YoloDetector(VisionConfig())
+    except VisionModelUnavailableError as exc:
+        pytest.skip(f"YOLO weights not available offline: {exc}")
+    detections = detector.detect(str(ASSETS / "bus.jpg"))
+    assert any(d.cls == "bus" and d.conf > 0.5 for d in detections)
+    assert all(d.cls in ("car", "motorcycle", "bus", "truck") for d in detections)
+
+
+def test_yolo_tracker_keeps_ids_on_a_moving_image():
+    """Real YOLO + ByteTrack on 15 frames of the sample photo shifted 4 px per frame."""
+    import cv2
+    from ultralytics.utils import ASSETS
+
+    from src.vision.tracker import YoloTracker
+
+    try:
+        tracker = YoloTracker(VisionConfig())
+    except VisionModelUnavailableError as exc:
+        pytest.skip(f"YOLO weights not available offline: {exc}")
+    image = cv2.imread(str(ASSETS / "bus.jpg"))
+    tracker.reset()
+    frames = [np.roll(image, 4 * i, axis=1) for i in range(15)]
+    per_frame = [tracker.update(f) for f in frames]
+    buses = [[t.id for t in tracks if t.cls == "bus"] for tracks in per_frame[2:]]
+    assert all(len(ids) == 1 for ids in buses) and len({ids[0] for ids in buses}) == 1   # one stable id
+    tracker.reset()
+    tracker.update(frames[0])   # a reset tracker starts afresh without error

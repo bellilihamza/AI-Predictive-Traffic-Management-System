@@ -1,0 +1,6 @@
+# Optional vision stack (milestone 4: video -> YOLO -> tracking -> TrafficState).
+# The rest of the project works without it. Weights (e.g. yolo11n.pt) are downloaded on first use.
+-r requirements.txt
+ultralytics>=8.3,<9
+opencv-python-headless>=4.9
+lap>=0.5          # linear assignment used by ultralytics' ByteTrack

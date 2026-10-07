@@ -1,0 +1,131 @@
+"""Vision module without the heavy extras: geometry, camera config, zone mapping, AI City counting."""
+
+from datetime import datetime
+
+import pytest
+
+from src.config import VisionConfig
+from src.errors import ConfigurationError
+from src.traffic.state import Direction
+from src.vision.aicity import (
+    MovementCounter,
+    assign_movement,
+    count_accuracy,
+    load_movements,
+    load_roi,
+    read_counts,
+    write_counts,
+)
+from src.vision.camera import parse_camera
+from src.vision.geometry import point_in_polygon, segments_intersect
+from src.vision.lane_mapper import ZoneMapper
+from src.vision.tracker import Track
+
+# A 400x400 frame: the north approach is the strip x in [150, 200], y in [0, 150], stop line at y = 150.
+CAMERA = {
+    "video": "datasets/external/none.mp4",
+    "intersection_id": "CAM1",
+    "start_time": "2020-04-01T08:00:00",
+    "metres_per_pixel": 0.1,
+    "approaches": {
+        "north": {"polygon": [[150, 0], [200, 0], [200, 150], [150, 150]], "stop_line": [[150, 150], [200, 150]],
+                  "capacity": 10},
+        "west": {"polygon": [[0, 200], [150, 200], [150, 250], [0, 250]], "capacity": 10},
+    },
+}
+VISION = VisionConfig(stopped_speed_kmh=5.0, speed_window_s=1.0, lost_track_s=1.0)
+
+
+def box(x: float, y: float) -> tuple[float, float, float, float]:
+    """A 20x20 box whose ground point (bottom-centre) is (x, y)."""
+    return (x - 10, y - 20, x + 10, y)
+
+
+def test_geometry():
+    square = [(0, 0), (2, 0), (2, 2), (0, 2)]
+    assert point_in_polygon((1, 1), square) and not point_in_polygon((3, 1), square)
+    assert segments_intersect((0, 0), (2, 2), (0, 2), (2, 0))
+    assert not segments_intersect((0, 0), (1, 1), (2, 0), (3, 1))
+
+
+def test_camera_config_validation():
+    cam = parse_camera(CAMERA, "cam1")
+    assert cam.observed == [Direction.NORTH, Direction.WEST]
+    assert cam.start_time == datetime(2020, 4, 1, 8)
+    with pytest.raises(ConfigurationError):
+        parse_camera({**CAMERA, "approaches": {}}, "bad")
+    with pytest.raises(ConfigurationError):
+        parse_camera({**CAMERA, "approaches": {"north": {"polygon": [[0, 0], [1, 1]]}}}, "bad")
+    with pytest.raises(ConfigurationError):
+        parse_camera({**CAMERA, "approaches": {"up": CAMERA["approaches"]["north"]}}, "bad")
+
+
+def test_arrival_queue_wait_and_stop_line_crossing():
+    mapper = ZoneMapper(parse_camera(CAMERA, "cam1"), VISION)
+    # Vehicle 1 creeps down the north approach at 1 px/s = 0.1 m/s = 0.36 km/h (stopped), then
+    # waits, then crosses the stop line. Vehicle 2 stays outside every zone.
+    t = 0.0
+    for step in range(10):                      # 0..9 s, y from 100 to 109: slow -> stopped
+        mapper.update(t, [Track(1, "car", box(175, 100 + step)), Track(2, "car", box(300, 300))])
+        if step == 0:
+            first = mapper.direction_states()
+            assert first[Direction.NORTH].arrivals == 1 and first[Direction.NORTH].vehicle_count == 1
+            assert first[Direction.WEST].arrivals == 0
+        t += 1.0
+    s = mapper.direction_states()
+    north = s[Direction.NORTH]
+    assert north.vehicle_count == 1 and north.queue_length == 1 and north.stopped_vehicles == 1
+    assert north.arrivals == 0                  # already counted
+    assert north.average_speed == pytest.approx(0.36, rel=0.05)
+    assert 7.0 <= north.waiting_time <= 9.0     # stopped since its speed became measurable
+    assert north.density == pytest.approx(0.1)
+    assert sum(d.vehicle_count for d in s.values()) == 1   # vehicle 2 is outside all zones
+
+    for y in (130, 160, 190):                   # accelerates over the stop line
+        mapper.update(t, [Track(1, "car", box(175, y))])
+        t += 1.0
+    s = mapper.direction_states()
+    assert s[Direction.NORTH].throughput == 1 and s[Direction.NORTH].vehicle_count == 0
+    mapper.update(t + 5, [])                    # lost tracks are dropped
+    assert not mapper.tracks
+
+
+def test_zone_without_stop_line_counts_leaving_as_throughput():
+    mapper = ZoneMapper(parse_camera(CAMERA, "cam1"), VISION)
+    for i, x in enumerate((20, 80, 140, 180)):  # eastbound through the west zone, leaves it at x > 150
+        mapper.update(float(i), [Track(5, "truck", box(x, 225))])
+    s = mapper.direction_states(time_since_green={Direction.WEST: 12.0})
+    assert s[Direction.WEST].arrivals == 1 and s[Direction.WEST].throughput == 1
+    assert s[Direction.WEST].time_since_green == 12.0
+    assert s[Direction.EAST].vehicle_count == 0   # unobserved approach: zeros
+
+
+def test_aicity_files_and_counting(tmp_path):
+    roi = tmp_path / "cam_1.txt"
+    roi.write_text("0,0\n400,0\n400,400\n0,400\n", encoding="utf-8")
+    moi = tmp_path / "cam_1.json"
+    moi.write_text('{"shapes": [{"label": "movement_1", "points": [[175, 0], [175, 400]]},'
+                   ' {"label": "movement_2", "points": [[0, 225], [400, 225]]},'
+                   ' {"label": "zone", "points": [[0, 0]]}]}', encoding="utf-8")
+    assert len(load_roi(roi)) == 4
+    movements = load_movements(moi)
+    assert set(movements) == {1, 2}
+    assert assign_movement([(170, 10), (172, 200), (176, 390)], movements) == 1
+    assert assign_movement([(10, 230), (390, 220)], movements) == 2
+    assert assign_movement([(390, 220), (10, 230)], movements) is None   # wrong direction of travel
+
+    counter = MovementCounter(load_roi(roi), movements, lost_frames=2)
+    for frame in range(20):
+        tracks = [Track(1, "car", box(175, 10 + 19 * frame))]
+        if 5 <= frame < 15:
+            tracks.append(Track(2, "bus", box(10 + 38 * (frame - 5), 225)))
+        counter.update(frame, tracks)
+    events = counter.finish()
+    assert sorted((e.movement, e.class_id) for e in events) == [(1, 1), (2, 2)]   # bus counts as truck
+
+    out = tmp_path / "counts.txt"
+    write_counts(events, 1, out)
+    predicted = read_counts(out, 1)
+    acc = count_accuracy(predicted, [(19, 1, 1), (14, 2, 2), (15, 2, 1)], n_frames=20, segments=2)
+    assert acc["vehicles_truth"] == 3 and acc["total_abs_error"] == 1
+    assert acc["per_movement_class"]["movement_2_class_1"] == {"predicted": 0, "truth": 1}

@@ -26,3 +26,11 @@ class InvalidTrafficStateError(TrafficSystemError, ValueError):
 
 class InvalidSignalTransitionError(TrafficSystemError):
     """A signal change would violate the GREEN -> YELLOW -> ALL_RED -> GREEN sequence."""
+
+
+class VisionModelUnavailableError(TrafficSystemError):
+    """The vision extras (ultralytics) or the YOLO weights are not available."""
+
+
+class VideoReadError(TrafficSystemError):
+    """A video file is missing, unreadable or corrupted."""

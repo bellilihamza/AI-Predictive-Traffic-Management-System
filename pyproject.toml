@@ -9,5 +9,6 @@ testpaths = ["tests", "backend/tests"]
 markers = [
     "sumo: requires a SUMO installation (auto-skipped when SUMO is missing)",
     "rl: requires gymnasium + stable-baselines3 (auto-skipped when missing)",
+    "vision: requires ultralytics + OpenCV (auto-skipped when missing)",
 ]
 addopts = "-ra"

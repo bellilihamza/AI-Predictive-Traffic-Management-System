@@ -224,6 +224,24 @@ class RLConfig:
 
 
 @dataclass(frozen=True)
+class VisionConfig:
+    """Video perception settings (src/vision; optional extras in requirements-vision.txt)."""
+
+    model: str = "yolo11n.pt"               # ultralytics weights name or path
+    models_dir: Path = PROJECT_ROOT / "models" / "vision"
+    classes: tuple[str, ...] = ("car", "motorcycle", "bus", "truck")
+    confidence: float = 0.3
+    image_size: int = 640
+    device: str = "cpu"
+    tracker: str = "bytetrack.yaml"         # ultralytics tracker config
+    frame_stride: int = 1                   # process every n-th frame
+    stopped_speed_kmh: float = 5.0          # below this a tracked vehicle counts as stopped
+    speed_window_s: float = 1.0             # displacement window for speed estimates
+    lost_track_s: float = 1.0               # a track unseen this long is dropped
+    cameras_dir: Path = PROJECT_ROOT / "configs" / "cameras"
+
+
+@dataclass(frozen=True)
 class DashboardConfig:
     """Live dashboard / API settings (backend/app)."""
 
@@ -243,6 +261,7 @@ class AppConfig:
     prediction: PredictionConfig = field(default_factory=PredictionConfig)
     rl: RLConfig = field(default_factory=RLConfig)
     dashboard: DashboardConfig = field(default_factory=DashboardConfig)
+    vision: VisionConfig = field(default_factory=VisionConfig)
     log_level: str = "INFO"
     network: NetworkConfig | None = None
 
@@ -330,6 +349,7 @@ def load_config(path: str | Path | None = None, env: Mapping[str, str] | None = 
             prediction=_prediction_config(raw.get("prediction") or {}),
             rl=_rl_config(raw.get("rl") or {}),
             dashboard=_dashboard_config(raw.get("dashboard") or {}),
+            vision=_vision_config(raw.get("vision") or {}),
             log_level=(raw.get("logging") or {}).get("level", "INFO"),
         )
     except TypeError as exc:
@@ -352,6 +372,16 @@ def _rl_config(raw: dict[str, Any]) -> RLConfig:
     if "eval_days" in raw:
         raw["eval_days"] = tuple(str(d) for d in raw["eval_days"])
     return RLConfig(**raw)
+
+
+def _vision_config(raw: dict[str, Any]) -> VisionConfig:
+    raw = dict(raw)
+    for key in ("models_dir", "cameras_dir"):
+        if key in raw:
+            raw[key] = _resolve(raw[key])
+    if "classes" in raw:
+        raw["classes"] = tuple(raw["classes"])
+    return VisionConfig(**raw)
 
 
 def _dashboard_config(raw: dict[str, Any]) -> DashboardConfig:

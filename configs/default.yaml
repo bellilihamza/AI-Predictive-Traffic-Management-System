@@ -131,5 +131,20 @@ dashboard:
   history_seconds: 900          # recent snapshots kept for the live charts
   cors_origins: ["http://localhost:3000", "http://127.0.0.1:3000"]
 
+vision:
+  # Video -> YOLO -> ByteTrack -> approach zones -> TrafficState (src/vision, requirements-vision.txt).
+  model: yolo11n.pt             # downloaded into models_dir on first use
+  models_dir: models/vision
+  classes: [car, motorcycle, bus, truck]
+  confidence: 0.3
+  image_size: 640
+  device: cpu
+  tracker: bytetrack.yaml
+  frame_stride: 1               # process every n-th frame
+  stopped_speed_kmh: 5.0        # tracked vehicle slower than this counts as stopped (queue)
+  speed_window_s: 1.0
+  lost_track_s: 1.0
+  cameras_dir: configs/cameras  # one <camera>.yaml per video source
+
 logging:
   level: INFO

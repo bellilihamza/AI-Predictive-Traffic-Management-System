@@ -33,3 +33,8 @@ experiments/day_evaluation/*/runs/
 
 # RL training scratch folders (checkpoints, per-worker demand files, monitor logs)
 experiments/rl_*/
+
+# Vision (milestone 4): external videos/annotations are licensed and never committed; per-run outputs
+datasets/external/
+experiments/vision/
+models/vision/*.pt

@@ -46,12 +46,24 @@ def rl_available() -> bool:
         return False
 
 
+def vision_available() -> bool:
+    try:
+        import cv2  # noqa: F401
+        import ultralytics  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
 def pytest_collection_modifyitems(config, items):
     skips = {}
     if not sumo_available():
         skips["sumo"] = pytest.mark.skip(reason="SUMO not installed (set SUMO_HOME or pip install eclipse-sumo)")
     if not rl_available():
         skips["rl"] = pytest.mark.skip(reason="RL extras not installed (pip install -r requirements-rl.txt)")
+    if not vision_available():
+        skips["vision"] = pytest.mark.skip(reason="vision extras not installed (pip install -r requirements-vision.txt)")
     for item in items:
         for marker, skip in skips.items():
             if marker in item.keywords:
