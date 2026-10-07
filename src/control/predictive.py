@@ -24,6 +24,7 @@ from src.traffic.state import PhaseGroup
 
 class PredictiveController(AdaptiveController):
     name = "predictive"
+    needs_prediction = True
 
     def __init__(self, cfg: AdaptiveControllerConfig, predictive: PredictiveControllerConfig,
                  signal: SignalConfig) -> None:

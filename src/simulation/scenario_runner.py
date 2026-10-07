@@ -39,7 +39,7 @@ from src.traffic.state import PhaseGroup, TrafficState
 
 logger = logging.getLogger(__name__)
 
-CONTROLLERS = ("fixed", "fixed_tuned", "adaptive", "predictive")
+CONTROLLERS = ("fixed", "fixed_tuned", "adaptive", "predictive", "rl", "rl_pred")
 
 DemandSchedule = Sequence[tuple[float, Mapping[str, float]]]
 
@@ -87,6 +87,11 @@ def build_controller(name: str, cfg: AppConfig, demand_schedule: DemandSchedule 
         return AdaptiveController(cfg.controllers.adaptive, cfg.signal)
     if name == "predictive":
         return PredictiveController(cfg.controllers.adaptive, cfg.controllers.predictive, cfg.signal)
+    if name in ("rl", "rl_pred"):
+        from src.control.rl.agent import RLController  # optional: needs requirements-rl.txt
+
+        model_id = cfg.controllers.rl.model if name == "rl" else cfg.controllers.rl.model_pred
+        return RLController.from_registry(cfg, name, model_id)
     raise ConfigurationError(f"Unknown controller {name!r}; choose from {CONTROLLERS}")
 
 
@@ -170,7 +175,7 @@ def run_simulation(
     cfg = cfg or load_config()
     duration = spec.duration
     controller = controller or build_controller(controller_name, cfg, spec.demand_schedule)
-    if isinstance(controller, PredictiveController) and predictor is None:
+    if getattr(controller, "needs_prediction", False) and predictor is None:
         predictor = load_predictor(cfg)
     experiment_id = experiment_id or new_experiment_id()
     out_dir = (output_root or cfg.paths.experiments_dir) / controller_name / experiment_id
@@ -329,10 +334,11 @@ def main(argv: list[str] | None = None) -> None:
 
     cfg = load_config(args.config)
     setup_logging(cfg.log_level)
-    predictor = load_predictor(cfg, args.model) if args.controller == "predictive" else None
+    controller = build_controller(args.controller, cfg, scenario_spec(args.scenario, args.duration).demand_schedule)
+    predictor = load_predictor(cfg, args.model) if getattr(controller, "needs_prediction", False) else None
     result = run_experiment(args.controller, args.scenario, seed=args.seed, duration=args.duration,
                             drain_limit=args.drain_limit, gui=args.gui,
-                            gui_delay_ms=args.gui_delay, cfg=cfg, predictor=predictor)
+                            gui_delay_ms=args.gui_delay, cfg=cfg, predictor=predictor, controller=controller)
     print(json.dumps({"experiment_id": result.experiment_id,
                       "output_dir": str(result.output_dir), "metrics": result.metrics}, indent=2))
 

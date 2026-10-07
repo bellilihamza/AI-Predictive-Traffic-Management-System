@@ -1,0 +1,102 @@
+from datetime import datetime
+
+import numpy as np
+import pytest
+
+from src.control.rl.observation import (
+    DecisionSchedule,
+    build_observation,
+    compute_reward,
+    observation_names,
+    observation_size,
+)
+from src.traffic.prediction import TrafficPrediction
+from src.traffic.state import Direction, SignalPhase as P
+from tests.conftest import make_state
+
+WEIGHTS = {"queue": 1.0, "wait": 0.5, "throughput": 0.5, "starvation": 1.0, "switch": 0.05}
+
+
+def _prediction(rate: float = 6.0) -> TrafficPrediction:
+    return TrafficPrediction(datetime(2026, 3, 2, 7), {5: {d: {"arrivals": rate * 5, "vehicle_count": 0.0, "queue": 0.0}
+                                                           for d in Direction}}, "m_v1")
+
+
+def test_observation_shape_bounds_and_names():
+    state = make_state(P.EW_GREEN, 30, north={"vehicle_count": 200, "queue_length": 100, "waiting_time": 500,
+                                               "time_since_green": 400, "density": 1.0})
+    for use_prediction in (False, True):
+        obs = build_observation(state, _prediction(), 60, use_prediction)
+        assert obs.shape == (observation_size(use_prediction),) == (len(observation_names(use_prediction)),)
+        assert obs.dtype == np.float32 and obs.min() >= 0 and obs.max() <= 1
+    names = observation_names(False)
+    obs = build_observation(state, None, 60, False)
+    assert obs[names.index("north_queue")] == 1.0          # clipped
+    assert obs[names.index("ew_green")] == 1.0 and obs[names.index("ns_green")] == 0.0
+    assert obs[names.index("time_in_phase")] == pytest.approx(0.5)
+
+
+def test_prediction_features():
+    names = observation_names(True)
+    state = make_state(P.NS_GREEN, 0)
+    with_forecast = build_observation(state, _prediction(6.0), 60, True)
+    without = build_observation(state, None, 60, True)
+    assert with_forecast[names.index("north_predicted_rate")] == pytest.approx(0.2)   # 6 / 30
+    assert with_forecast[names.index("forecast_available")] == 1.0
+    assert without[names.index("forecast_available")] == 0.0
+    assert without[names.index("north_predicted_rate")] == 0.0
+
+
+def test_reward_terms():
+    calm = [make_state(P.NS_GREEN, t) for t in range(5)]
+    busy = [make_state(P.NS_GREEN, t, north={"vehicle_count": 20, "queue_length": 20, "waiting_time": 60}) for t in range(5)]
+    r_calm, terms = compute_reward(calm, False, WEIGHTS, 90)
+    r_busy, busy_terms = compute_reward(busy, False, WEIGHTS, 90)
+    assert r_calm == 0 and r_busy < r_calm
+    assert busy_terms["queue"] == pytest.approx(-20 / 10)
+    assert busy_terms["wait"] == pytest.approx(-0.5 * 15 / 60)
+    flowing = [make_state(P.NS_GREEN, t, north={"vehicle_count": 2, "throughput": 1}) for t in range(5)]
+    assert compute_reward(flowing, False, WEIGHTS, 90)[1]["throughput"] == pytest.approx(0.5 * 5 / 5)
+    assert compute_reward(calm, True, WEIGHTS, 90)[1]["switch"] == pytest.approx(-0.05)
+    starving = [make_state(P.NS_GREEN, 0, east={"vehicle_count": 1, "time_since_green": 120})]
+    assert compute_reward(starving, False, WEIGHTS, 90)[1]["starvation"] == -1.0
+    with pytest.raises(ValueError):
+        compute_reward([], False, WEIGHTS, 90)
+
+
+def _at(phase, t):
+    s = make_state(phase, 0)
+    object.__setattr__(s, "sim_time", float(t))
+    return s
+
+
+def test_decision_schedule():
+    sched = DecisionSchedule(5)
+    asked = [t for t in range(0, 20) if sched.should_query(_at(P.NS_GREEN, t))]
+    assert asked == [0, 5, 10, 15]
+    assert not sched.should_query(_at(P.NS_YELLOW, 20))
+    assert not sched.should_query(_at(P.ALL_RED, 23))
+    assert sched.should_query(_at(P.EW_GREEN, 24))      # first green second of the new phase
+    assert not sched.should_query(_at(P.EW_GREEN, 25))
+    with pytest.raises(ValueError):
+        DecisionSchedule(0)
+
+
+def test_rl_controller_only_proposes_on_schedule():
+    from src.control.base import Action
+    from src.control.rl.agent import RLController
+
+    class FakeController(RLController):
+        def _act(self, obs):
+            self.calls += 1
+            return 1, np.array([0.2, 0.8])
+
+    c = FakeController(None, use_prediction=False, max_green=60, decision_interval=5, model_version="fake_v1")
+    c.calls = 0
+    decisions = [c.decide(_at(P.NS_GREEN, t)) for t in range(10)]
+    assert c.calls == 2
+    assert [d.action for d in decisions].count(Action.SWITCH) == 2
+    assert decisions[0].reason["p_switch"] == 0.8 and decisions[0].reason["model"] == "fake_v1"
+    assert c.decide(_at(P.NS_YELLOW, 10)).action is Action.KEEP
+    c.reset()
+    assert c.decide(_at(P.NS_GREEN, 11)).action is Action.SWITCH

@@ -75,6 +75,10 @@ class TraciAdapter:
             links.append(ControlledLink(approach_for_edge(edge, self.cfg.approaches), turn))
         self._phase_states = build_phase_states(links)
         self._state_to_phase = {s: p for p, s in self._phase_states.items()}
+        # Runs may start mid-day (--begin): count red time from the simulation start, not from 0.
+        start = conn.simulation.getTime()
+        self._last_green = {d: start for d in Direction}
+        self._phase_since = start
         self._initialised = True
         logger.info("Adapter initialised", extra={"tls": self.cfg.tls_id, "links": len(links)})
 

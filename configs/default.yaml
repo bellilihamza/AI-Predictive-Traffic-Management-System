@@ -67,6 +67,10 @@ controllers:
     horizon_min: 5
     use_warmup: true          # use the historical-average forecast before 15 min of history exist
     model: null               # e.g. random_forest_v1; null = most recently trained model
+  rl:
+    model: null               # PPO policy id for `rl` (e.g. ppo_v1); null = latest ppo_v*
+    model_pred: null          # policy for `rl_pred` (observation includes forecasts); null = latest ppo_pred_v*
+    decision_interval: 5      # seconds between agent decisions while a phase is green
 
 prediction:
   horizons: [5, 15]         # minutes ahead
@@ -83,6 +87,33 @@ prediction:
     n_estimators: 100
     max_depth: 14
     min_samples_leaf: 5
+
+rl:
+  # Optional milestone 3 (pip install -r requirements-rl.txt). Agent actions always pass the safety layer.
+  models_dir: models/rl
+  reward:                   # per decision step; each term is normalised (see src/control/rl/observation.py)
+    queue: 1.0              # - mean halted vehicles at the intersection / 10
+    wait: 0.5               # - mean waiting time over approaches / 60 s
+    throughput: 0.5         # + vehicles that crossed the stop line / 5
+    starvation: 1.0         # - 1 if an approach with vehicles has been red > max_red_wait
+    switch: 0.05            # - 1 per switch the agent triggers (signal stability)
+  episode_seconds: 3600     # one hour of a random training-week day per episode
+  warmup_seconds: 300       # driven by the adaptive controller, not rewarded
+  total_timesteps: 300000   # agent decisions
+  n_envs: 4
+  eval_every: 50000         # evaluate on eval_days (validation week) and keep the best checkpoint
+  eval_days: ["2026-03-23", "2026-03-27"]
+  seed: 0
+  ppo:
+    learning_rate: 0.0003
+    n_steps: 512
+    batch_size: 256
+    n_epochs: 10
+    gamma: 0.98
+    gae_lambda: 0.95
+    ent_coef: 0.01
+    clip_range: 0.2
+    net_arch: [64, 64]
 
 logging:
   level: INFO

@@ -36,10 +36,23 @@ def adaptive_cfg() -> AdaptiveControllerConfig:
     return AdaptiveControllerConfig(queue_weight=1.0, wait_weight=0.1, density_weight=5.0, hysteresis=1.3, max_red_wait=90)
 
 
+def rl_available() -> bool:
+    try:
+        import gymnasium  # noqa: F401
+        import stable_baselines3  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
 def pytest_collection_modifyitems(config, items):
-    if sumo_available():
-        return
-    skip = pytest.mark.skip(reason="SUMO not installed (set SUMO_HOME or pip install eclipse-sumo)")
+    skips = {}
+    if not sumo_available():
+        skips["sumo"] = pytest.mark.skip(reason="SUMO not installed (set SUMO_HOME or pip install eclipse-sumo)")
+    if not rl_available():
+        skips["rl"] = pytest.mark.skip(reason="RL extras not installed (pip install -r requirements-rl.txt)")
     for item in items:
-        if "sumo" in item.keywords:
-            item.add_marker(skip)
+        for marker, skip in skips.items():
+            if marker in item.keywords:
+                item.add_marker(skip)

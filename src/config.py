@@ -101,11 +101,19 @@ class PredictiveControllerConfig:
 
 
 @dataclass(frozen=True)
+class RLControllerConfig:
+    model: str | None = None         # policy id under models/rl for `rl`; None = latest ppo_v*
+    model_pred: str | None = None    # policy id for `rl_pred`; None = latest ppo_pred_v*
+    decision_interval: float = 5.0   # seconds between agent decisions while green
+
+
+@dataclass(frozen=True)
 class ControllersConfig:
     fixed: FixedControllerConfig = field(default_factory=FixedControllerConfig)
     fixed_tuned: FixedTunedControllerConfig = field(default_factory=FixedTunedControllerConfig)
     adaptive: AdaptiveControllerConfig = field(default_factory=AdaptiveControllerConfig)
     predictive: PredictiveControllerConfig = field(default_factory=PredictiveControllerConfig)
+    rl: RLControllerConfig = field(default_factory=RLControllerConfig)
 
 
 @dataclass(frozen=True)
@@ -124,6 +132,25 @@ class PredictionConfig:
 
 
 @dataclass(frozen=True)
+class RLConfig:
+    """Reward weights, episode set-up and PPO hyper-parameters (src/control/rl)."""
+
+    models_dir: Path = PROJECT_ROOT / "models/rl"
+    reward: Mapping[str, float] = field(default_factory=lambda: {
+        "queue": 1.0, "wait": 0.5, "throughput": 0.5, "starvation": 1.0, "switch": 0.05})
+    episode_seconds: int = 3600
+    warmup_seconds: int = 300
+    total_timesteps: int = 300_000
+    n_envs: int = 4
+    eval_every: int = 50_000
+    eval_days: tuple[str, ...] = ("2026-03-23", "2026-03-27")
+    seed: int = 0
+    ppo: Mapping[str, Any] = field(default_factory=lambda: {
+        "learning_rate": 3e-4, "n_steps": 512, "batch_size": 256, "n_epochs": 10, "gamma": 0.98,
+        "gae_lambda": 0.95, "ent_coef": 0.01, "clip_range": 0.2, "net_arch": [64, 64]})
+
+
+@dataclass(frozen=True)
 class AppConfig:
     sumo: SumoConfig = field(default_factory=SumoConfig)
     paths: PathsConfig = field(default_factory=PathsConfig)
@@ -131,6 +158,7 @@ class AppConfig:
     signal: SignalConfig = field(default_factory=SignalConfig)
     controllers: ControllersConfig = field(default_factory=ControllersConfig)
     prediction: PredictionConfig = field(default_factory=PredictionConfig)
+    rl: RLConfig = field(default_factory=RLConfig)
     log_level: str = "INFO"
 
     def to_dict(self) -> dict[str, Any]:
@@ -191,8 +219,10 @@ def load_config(path: str | Path | None = None, env: Mapping[str, str] | None = 
                 fixed_tuned=FixedTunedControllerConfig(**(controllers_raw.get("fixed_tuned") or {})),
                 adaptive=AdaptiveControllerConfig(**(controllers_raw.get("adaptive") or {})),
                 predictive=PredictiveControllerConfig(**(controllers_raw.get("predictive") or {})),
+                rl=RLControllerConfig(**(controllers_raw.get("rl") or {})),
             ),
             prediction=_prediction_config(raw.get("prediction") or {}),
+            rl=_rl_config(raw.get("rl") or {}),
             log_level=(raw.get("logging") or {}).get("level", "INFO"),
         )
     except TypeError as exc:
@@ -206,6 +236,15 @@ def _prediction_config(raw: dict[str, Any]) -> PredictionConfig:
     if "models_dir" in raw:
         raw["models_dir"] = _resolve(raw["models_dir"])
     return PredictionConfig(**raw)
+
+
+def _rl_config(raw: dict[str, Any]) -> RLConfig:
+    raw = dict(raw)
+    if "models_dir" in raw:
+        raw["models_dir"] = _resolve(raw["models_dir"])
+    if "eval_days" in raw:
+        raw["eval_days"] = tuple(str(d) for d in raw["eval_days"])
+    return RLConfig(**raw)
 
 
 def load_scenarios(path: str | Path | None = None) -> dict[str, Any]:

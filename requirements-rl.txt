@@ -1,0 +1,6 @@
+# Optional reinforcement-learning stack (milestone 3). The rest of the project works without it.
+# On Windows, `pip install torch` installs the CPU build; see docs/rl.md.
+-r requirements.txt
+gymnasium>=1.0
+stable-baselines3>=2.3
+torch>=2.2
