@@ -36,6 +36,7 @@ signal:
   yellow: 3                 # seconds
   all_red: 1                # seconds
   initial_phase: NS_GREEN
+  priority_max_green: 90    # longest green held for an approaching emergency vehicle (max_green otherwise)
 
 controllers:
   fixed:
@@ -130,6 +131,28 @@ dashboard:
   max_messages_per_second: 10   # WebSocket snapshot rate limit
   history_seconds: 900          # recent snapshots kept for the live charts
   cors_origins: ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+emergency:
+  # Emergency vehicle priority and green corridors (docs/emergency.md). An extra decision layer around
+  # every controller; the SafetyLayer still decides every signal change.
+  enabled: true
+  priority:                     # priority level per vehicle type (higher wins a conflict)
+    ambulance: 100
+    fire_truck: 100
+    police: 80
+  vtype_prefixes:               # SUMO vType id prefix -> emergency type
+    ambulance: ambulance
+    fire_truck: fire_truck
+    police: police
+  prepare_horizon_s: 60         # prepare junctions the vehicle will reach within this time
+  switch_lead_s: 15             # request the switch this long before arrival (yellow + all-red + queue clearance)
+  eta_scale_s: 30               # conflict score = priority / (1 + ETA / eta_scale)
+  min_planning_speed_ms: 5.0    # ETA uses max(current speed, this)
+  stop_speed_ms: 0.5
+  stop_distance_m: 100
+  lost_after_s: 5               # unfinished vehicle unseen this long -> corridor cancelled
+  recovery_compensation: true   # after release, give the approaches held red one service if they waited long
+  recovery_wait_threshold_s: 30
 
 vision:
   # Video -> YOLO -> ByteTrack -> approach zones -> TrafficState (src/vision, requirements-vision.txt).

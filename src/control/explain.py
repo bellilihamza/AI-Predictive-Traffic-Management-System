@@ -55,6 +55,9 @@ def _common_facts(reason: Mapping[str, Any]) -> list[str]:
             f"{_fmt(reason.get('waiting_predicted_arrivals_per_min', 0))} veh/min on red side{warm}")
     if "p_switch" in reason:
         facts.append(f"policy {reason.get('model', '')}: P(switch) = {reason['p_switch']:.2f}")
+    if reason.get("rule") == "emergency_priority":
+        facts.append(f"priority level {_fmt(reason.get('priority'))}, score {_fmt(reason.get('score'))}; "
+                     "the safety layer still applies yellow, all-red and minimum green")
     return facts
 
 
@@ -92,6 +95,17 @@ def explain_decision(reason: Mapping[str, Any], phase: str | None = None) -> Exp
                            f"{_fmt(reason.get('offset'), ' s')}, at {_fmt(reason.get('cycle_position'), ' s')} "
                            f"in the cycle (NS {_fmt(reason.get('green_ns'), ' s')} / EW "
                            f"{_fmt(reason.get('green_ew'), ' s')} green).", facts, rule)
+    if rule == "emergency_priority":
+        who = f"{str(reason.get('vehicle_type', 'emergency vehicle')).replace('_', ' ')} {reason.get('vehicle', '')}".strip()
+        eta = f", ETA {_fmt(reason.get('eta'), ' s')}" if reason.get("eta") is not None else ""
+        source = f" from the {reason.get('movement')}" if reason.get("movement") else ""
+        if reason.get("action") == "hold_green":
+            return Explanation(f"Emergency priority: holding {name} green for {who}{source}{eta}.", facts, rule)
+        return Explanation(f"Emergency priority: ending {name} green so {who}{source} gets green{eta}.", facts, rule)
+    if rule == "emergency_recovery":
+        return Explanation(f"Recovery after emergency priority: serving the approaches held red for "
+                           f"{reason.get('vehicle', 'the emergency vehicle')} ({reason.get('queued')} vehicles waiting).",
+                           facts, rule)
     if rule == "rl":
         verb = "Ending" if reason.get("rl_action") == "SWITCH" else "Holding"
         return Explanation(f"{verb} {name} green: decision of the learned policy.", facts, rule)

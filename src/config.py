@@ -118,6 +118,9 @@ class SignalConfig:
     yellow: float = 3.0
     all_red: float = 1.0
     initial_phase: str = "NS_GREEN"
+    # Longest green while an emergency vehicle is about to use it (decision reason "emergency_hold");
+    # every other rule (min green, yellow, all-red, legal transitions) is unchanged.
+    priority_max_green: float = 90.0
 
     def __post_init__(self) -> None:
         if self.min_green <= 0 or self.yellow <= 0 or self.all_red < 0:
@@ -125,6 +128,10 @@ class SignalConfig:
         if self.max_green < self.min_green:
             raise ConfigurationError(
                 f"max_green ({self.max_green}) must be >= min_green ({self.min_green})"
+            )
+        if self.priority_max_green < self.max_green:
+            raise ConfigurationError(
+                f"priority_max_green ({self.priority_max_green}) must be >= max_green ({self.max_green})"
             )
 
 
@@ -224,6 +231,38 @@ class RLConfig:
 
 
 @dataclass(frozen=True)
+class EmergencyConfig:
+    """Emergency vehicle priority and green corridors (src/emergency, docs/emergency.md)."""
+
+    enabled: bool = True
+    # Priority level per emergency vehicle type; adding a type here (and a SUMO vType) is enough.
+    priority: Mapping[str, float] = field(default_factory=lambda: {"ambulance": 100.0, "fire_truck": 100.0,
+                                                                   "police": 80.0})
+    # SUMO vType id prefix -> emergency type (vType "ambulance" or "ambulance_fast" -> ambulance).
+    vtype_prefixes: Mapping[str, str] = field(default_factory=lambda: {"ambulance": "ambulance",
+                                                                       "fire_truck": "fire_truck",
+                                                                       "police": "police"})
+    prepare_horizon_s: float = 60.0      # junctions whose ETA is below this are prepared (shown as PREPARING)
+    switch_lead_s: float = 15.0          # request the switch this long before arrival (change interval + queue clearance)
+    eta_scale_s: float = 30.0            # score = priority / (1 + ETA / eta_scale)
+    min_planning_speed_ms: float = 5.0   # ETA uses max(current speed, this) so a stopped vehicle still gets an ETA
+    stop_speed_ms: float = 0.5           # slower than this near a junction counts as a stop
+    stop_distance_m: float = 100.0       # ... when closer than this to the next junction
+    lost_after_s: float = 5.0            # an unfinished vehicle unseen this long -> corridor CANCELLED
+    recovery_compensation: bool = True   # after release, serve the approaches held red once if they waited long
+    recovery_wait_threshold_s: float = 30.0
+
+    def __post_init__(self) -> None:
+        if not self.priority:
+            raise ConfigurationError("emergency.priority needs at least one vehicle type")
+        unknown = set(self.vtype_prefixes.values()) - set(self.priority)
+        if unknown:
+            raise ConfigurationError(f"emergency.vtype_prefixes map to types without a priority: {sorted(unknown)}")
+        if self.prepare_horizon_s < self.switch_lead_s:
+            raise ConfigurationError("emergency.prepare_horizon_s must be >= switch_lead_s")
+
+
+@dataclass(frozen=True)
 class VisionConfig:
     """Video perception settings (src/vision; optional extras in requirements-vision.txt)."""
 
@@ -262,6 +301,7 @@ class AppConfig:
     rl: RLConfig = field(default_factory=RLConfig)
     dashboard: DashboardConfig = field(default_factory=DashboardConfig)
     vision: VisionConfig = field(default_factory=VisionConfig)
+    emergency: EmergencyConfig = field(default_factory=EmergencyConfig)
     log_level: str = "INFO"
     network: NetworkConfig | None = None
 
@@ -350,6 +390,7 @@ def load_config(path: str | Path | None = None, env: Mapping[str, str] | None = 
             rl=_rl_config(raw.get("rl") or {}),
             dashboard=_dashboard_config(raw.get("dashboard") or {}),
             vision=_vision_config(raw.get("vision") or {}),
+            emergency=_emergency_config(raw.get("emergency") or {}),
             log_level=(raw.get("logging") or {}).get("level", "INFO"),
         )
     except TypeError as exc:
@@ -372,6 +413,15 @@ def _rl_config(raw: dict[str, Any]) -> RLConfig:
     if "eval_days" in raw:
         raw["eval_days"] = tuple(str(d) for d in raw["eval_days"])
     return RLConfig(**raw)
+
+
+def _emergency_config(raw: dict[str, Any]) -> EmergencyConfig:
+    raw = dict(raw)
+    if "priority" in raw:
+        raw["priority"] = {str(k): float(v) for k, v in raw["priority"].items()}
+    if "vtype_prefixes" in raw:
+        raw["vtype_prefixes"] = {str(k): str(v) for k, v in raw["vtype_prefixes"].items()}
+    return EmergencyConfig(**raw)
 
 
 def _vision_config(raw: dict[str, Any]) -> VisionConfig:

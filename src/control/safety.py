@@ -6,7 +6,10 @@ guarantees that every signal change follows
     GREEN -> YELLOW -> ALL_RED -> GREEN (other group)
 
 and that minimum and maximum green times are respected, whatever controller
-(fixed, adaptive, predictive or RL) is plugged in.
+(fixed, adaptive, predictive or RL) is plugged in - with or without the
+emergency priority layer, whose proposals pass through here like any other
+(the only difference: a green held for an emergency vehicle may last up to
+``priority_max_green`` instead of ``max_green``).
 """
 
 from __future__ import annotations
@@ -79,7 +82,10 @@ class SafetyLayer:
         elapsed = self.time_in_phase(now)
 
         if self.phase.is_green:
-            if elapsed >= self.cfg.max_green:
+            # A green held for an approaching emergency vehicle may last up to priority_max_green;
+            # everything else (min green, yellow, all-red, legal transitions) is unchanged.
+            limit = self.cfg.priority_max_green if decision.reason.get("emergency_hold") else self.cfg.max_green
+            if elapsed >= limit:
                 return self._transition(now, self.phase.group.yellow, "max_green", decision.reason)
             if decision.action is Action.SWITCH:
                 if elapsed >= self.cfg.min_green:
