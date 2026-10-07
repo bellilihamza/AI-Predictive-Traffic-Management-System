@@ -47,7 +47,7 @@ test("network view shows every junction of the grid", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /Live network/ })).toBeVisible({ timeout: 30_000 });
   const diagram = page.getByLabel("Network diagram");
   for (const j of ["A", "B", "C", "D"]) await expect(diagram.getByRole("button", { name: new RegExp(`^Junction ${j}`) })).toBeVisible();
-  await expect(page.getByLabel("Junctions")).toContainText(/GREEN|YELLOW|ALL RED/);
+  await expect(page.getByLabel("Junctions", { exact: true })).toContainText(/GREEN|YELLOW|ALL RED/);
   await diagram.getByRole("button", { name: /^Junction C/ }).click();
   await expect(page.getByRole("heading", { name: "Junction C" })).toBeVisible();
   await expect(page.getByLabel("Signal status")).toContainText("Predictive");

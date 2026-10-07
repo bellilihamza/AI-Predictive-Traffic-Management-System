@@ -82,7 +82,8 @@ export function NetworkDiagram({ network, junctions, selected, onSelect }: {
       <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="mx-auto h-auto w-full max-w-[460px]" role="group"
            aria-label="Network of signalised junctions with queues and signal states">
         {roads.map(([x1, y1, x2, y2], i) => (
-          <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} style={{ stroke: "var(--surface-2)" }} strokeWidth="30" />
+          <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} style={{ stroke: "var(--surface-2)" }} strokeWidth="30"
+                pointerEvents="none" />
         ))}
         {linkLabels.map((l) => (
           <text key={l.key} x={l.vertical ? l.x + 22 : l.x} y={l.vertical ? l.y + 4 : l.y - 22}
@@ -94,10 +95,8 @@ export function NetworkDiagram({ network, junctions, selected, onSelect }: {
         {topology.junctions.map((j) => {
           const state = junctions[j.id];
           const [cx, cy] = at[j.id];
-          const isSelected = j.id === selected;
-          const halted = state ? DIRECTIONS.reduce((s, d) => s + state.directions[d].queue_length, 0) : 0;
           return (
-            <g key={j.id}>
+            <g key={`arms-${j.id}`}>
               {DIRECTIONS.map((d) => {
                 const o = origin(j.id, d);
                 const q = state?.directions[d].queue_length ?? 0;
@@ -123,6 +122,16 @@ export function NetworkDiagram({ network, junctions, selected, onSelect }: {
                   </g>
                 );
               })}
+            </g>
+          );
+        })}
+        {topology.junctions.map((j) => {
+          const state = junctions[j.id];
+          const [cx, cy] = at[j.id];
+          const isSelected = j.id === selected;
+          const halted = state ? DIRECTIONS.reduce((s, d) => s + state.directions[d].queue_length, 0) : 0;
+          return (
+            <g key={j.id}>
               <g role="button" tabIndex={0} aria-pressed={isSelected} className="cursor-pointer"
                  aria-label={`Junction ${j.id}: ${halted} halted vehicles${isSelected ? " (selected)" : ""}`}
                  onClick={() => onSelect(j.id)}
@@ -132,9 +141,9 @@ export function NetworkDiagram({ network, junctions, selected, onSelect }: {
                       strokeWidth={isSelected ? 3 : 1} />
                 <text x={cx} y={cy + 5} textAnchor="middle" fontSize="15" fontWeight="700"
                       style={{ fill: "var(--text-primary)" }}>{j.id}</text>
-                <text x={cx + BOX + 6} y={cy + BOX + 14} fontSize="12" className="tabular"
-                      style={{ fill: "var(--text-secondary)" }}>{state ? `${halted} halted` : "–"}</text>
               </g>
+              <text x={cx + BOX + 6} y={cy + BOX + 14} fontSize="12" className="tabular" aria-hidden
+                    style={{ fill: "var(--text-secondary)" }}>{state ? `${halted} halted` : "–"}</text>
             </g>
           );
         })}
@@ -159,7 +168,7 @@ export function JunctionTable({ junctions, selected, onSelect }: {
       <table className="mt-2 w-full text-sm">
         <thead className="text-xs text-muted">
           <tr>
-            <th className="text-left font-normal">Junction</th>
+            <th className="pr-3 text-left font-normal">Junction</th>
             <th className="text-left font-normal">Phase</th>
             <th className="text-right font-normal">Halted</th>
             <th className="text-left font-normal pl-3">Last decision</th>

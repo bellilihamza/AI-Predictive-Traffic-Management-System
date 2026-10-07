@@ -107,7 +107,7 @@ per junction, `intersection_id`, `controller`, `directions`, `signal`, `decision
   shaded, and queues over the day.
 * **Experiments**: controller comparisons from `scripts/evaluate_days.py` (bar chart + full table).
 
-Screenshots from the Playwright smoke test (`frontend/e2e/smoke.spec.ts`): `docs/screenshots/`.
+Screenshots from the Playwright smoke test (`frontend/e2e/smoke.spec.ts`): `docs/screenshots/` (`live.png`, `network.png`, `history.png`, `experiments.png`).
 
 ## Tests
 

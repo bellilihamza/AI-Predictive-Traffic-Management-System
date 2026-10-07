@@ -93,11 +93,16 @@ history (forecast vs actual) and experiment results. See [`docs/api.md`](docs/ap
 The **2×2 grid** (four signalised junctions, 300 m links) runs every non-RL controller with one
 instance per junction, adds `fixed_coordinated` (common cycle + green-wave offsets) and a forecaster
 with upstream (neighbour) features. On the synthetic grid, knowing upstream traffic barely improves
-forecasts (≈ 1–2 % lower arrival error on internal links, see [`docs/ai.md`](docs/ai.md) §9);
-controller results are in [`docs/experiments.md`](docs/experiments.md) §5. The dashboard shows the
-network and lets you inspect each junction.
+forecasts (≈ 1–2 % lower arrival error on internal links, see [`docs/ai.md`](docs/ai.md) §9).
+On the grid's test week the per-junction sensing controllers again beat both fixed-time plans by
+≈ 30 % average wait; coordination improves fixed time by only 3 % over whole days, and forecasts
+(with or without neighbour features) do not change the result
+([`docs/experiments.md`](docs/experiments.md) §5). The dashboard shows the network and lets you
+inspect each junction.
 
 ![Live dashboard](docs/screenshots/live.png)
+
+![Network view](docs/screenshots/network.png)
 
 ## Repository layout
 

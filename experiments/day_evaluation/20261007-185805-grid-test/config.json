@@ -1,0 +1,32 @@
+{
+  "split": "test",
+  "controllers": [
+    "fixed_tuned",
+    "fixed_coordinated",
+    "adaptive",
+    "predictive"
+  ],
+  "weights": null,
+  "horizons": null,
+  "model": null,
+  "compare_models": [
+    "random_forest_grid_local_v1"
+  ],
+  "network": "grid",
+  "days": [
+    "2026-03-30",
+    "2026-03-31",
+    "2026-04-01",
+    "2026-04-02",
+    "2026-04-03",
+    "2026-04-04",
+    "2026-04-05"
+  ],
+  "demand_seed": 2026,
+  "sumo_seed": 101,
+  "workers": 4,
+  "models": [
+    "random_forest_grid_v1",
+    "random_forest_grid_local_v1"
+  ]
+}

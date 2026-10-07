@@ -298,11 +298,112 @@ Ideas not tried: train on all days with surges oversampled, validate on the whol
 week, add a fairness term (e.g. max waiting across approaches) to the reward, constrain RL to
 adjust the adaptive controller rather than replace it (residual RL), several seeds per policy.
 
+## 5. Multi-intersection: the 2×2 grid
+
+Network, demand and controllers: `docs/architecture.md` ("Multi-intersection network"). Four
+signalised junctions A (NW), B (NE), C (SW), D (SE), 300 m apart; demand enters at 8 arms and
+travels origin → destination on fixed shortest paths, so congestion at one junction is passed on
+to the next. Every controller runs **one independent instance per junction** behind its own
+safety layer; `fixed_coordinated` adds a common cycle and green-wave offsets. RL is not run on the
+grid (policies are single-intersection). Queues are **summed over the four junctions**; waits,
+travel times and stops are per vehicle over whole trips through the network.
+
+**Deviation from the plan.** On the grid, `fixed_tuned` (and `fixed_coordinated`) get their
+time-of-day Webster plans from the **expected approach volumes of an origin–destination
+assignment** of the calendar demand (what a planner's network model gives), not from historical
+counts of the training weeks as planned. It is still a fair, demand-aware baseline: it knows the
+calendar demand exactly, but not the noise or incidents of the day.
+
+### 5.1 Scenarios (3 seeds each)
+
+`python scripts/compare_controllers.py --network grid --seeds 3 --controllers fixed_tuned fixed_coordinated adaptive predictive`
+→ `experiments/comparison/20261007-193056-grid/summary.md`. `grid_corridor_surge` sends
+1 100 veh/h into entry `nA` (southbound corridor A → C) for 15 minutes.
+
+| Scenario | Avg wait (s): fixed_tuned | fixed_coordinated | adaptive | predictive |
+|---|---:|---:|---:|---:|
+| grid_normal | 14.29 | 12.02 | 9.34 | 9.41 |
+| grid_peak | 15.92 | 14.85 | 11.85 | 11.69 |
+| grid_corridor_surge | 16.33 | 15.35 | 11.16 | **10.83** |
+
+Coordination lowers the waiting time of the fixed-time plan by 6–16 % in these steady scenarios,
+but the sensing controllers are still 25–35 % better than both fixed plans. Fairness (Jain index
+over approach waits) is lowest for `fixed_coordinated` (0.92–0.96): the green wave favours the
+corridor.
+
+### 5.2 Test week (2026-03-30 … 04-05)
+
+Same held-out days, demand seed and SUMO seed base as sections 3–4, regenerated on the grid.
+Predictive control uses the same weight (0.25) and horizon (5 min) as on the single intersection
+(not re-tuned for the grid), once with `random_forest_grid_v1` (with neighbour features) and once
+with `random_forest_grid_local_v1` (same random forest without them, `docs/ai.md` §9).
+`python scripts/evaluate_days.py --network grid --split test --controllers fixed_tuned fixed_coordinated adaptive predictive --compare-models random_forest_grid_local_v1`
+→ `experiments/day_evaluation/20261007-185805-grid-test/summary.md`.
+
+| Controller | Avg wait (s) | Avg queue (veh, network) | Max queue | Travel time (s) | AM peak wait | PM peak wait | Worst approach wait | Jain |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| fixed_tuned | 14.35 | 7.42 | 22.4 | 97.15 | 17.69 | 14.79 | 18.98 | 0.96 |
+| fixed_coordinated | 13.89 | 7.17 | 26.0 | 96.74 | 17.36 | 14.42 | 17.88 | 0.96 |
+| adaptive | **10.13** | 5.24 | 15.4 | 92.59 | 11.46 | 11.50 | **11.15** | **0.99** |
+| predictive, with neighbour features | 10.16 | **5.23** | 15.0 | **92.21** | **11.07** | **11.21** | 12.63 | 0.98 |
+| predictive, without neighbour features | 10.17 | 5.24 | **14.7** | 92.23 | 11.12 | 11.29 | 12.70 | 0.98 |
+
+Paired per day against `adaptive` (negative = lower):
+
+| Controller | Whole-day wait | Days lower | AM peak wait | PM peak wait | Worst approach wait |
+|---|---:|---:|---:|---:|---:|
+| fixed_tuned | +41.8 % | 0/7 | +54.3 % | +28.5 % | +70.1 % |
+| fixed_coordinated | +37.2 % | 0/7 | +51.4 % | +25.4 % | +60.3 % |
+| predictive (neighbours) | +0.3 % | 4/7 | −3.4 % (5/7 days) | −2.5 % (5/7) | +13.2 % (0/7) |
+| predictive (no neighbours) | +0.4 % | 3/7 | −3.0 % (5/7) | −1.9 % (4/7) | +13.8 % (0/7) |
+
+Per junction (mean halted vehicles): the upstream corner A carries the most queue under every
+controller (adaptive 1.81, fixed_tuned 2.53); C and D, fed partly through the network, have the
+least.
+
+### 5.3 Does a surge propagate?
+
+The test week has one incident: entry `nA` ×2.56 on Thursday 04-02. Ratio of the incident window
+to the 30 minutes before, on the surged entry approach (A north) and on the link straight
+downstream (C north, from A):
+
+| Controller | Entry arrivals | Entry queue | Downstream arrivals | Downstream queue |
+|---|---:|---:|---:|---:|
+| fixed_tuned | 2.14 | 3.63 | 1.62 | 2.72 |
+| fixed_coordinated | 2.14 | 3.53 | 1.57 | 0.59 |
+| adaptive | 2.14 | 3.17 | 1.52 | 1.38 |
+| predictive (neighbours) | 2.14 | 2.90 | 1.55 | 1.86 |
+| predictive (no neighbours) | 2.14 | 2.77 | 1.56 | 1.26 |
+
+The surge clearly travels: arrivals at the next junction rise by 50–60 % (about half of `nA`'s
+traffic continues straight on, the rest turns). Whether it builds a queue downstream depends on
+the controller, but these queue ratios come from **one incident on one day** with small queues
+before it (well under one vehicle per approach), so they are not evidence for any controller.
+
+### 5.4 What this shows
+
+* **Sensing beats fixed time on the network too**, by about 30 % average wait, in every scenario
+  and on every test day — the same picture as on the single intersection, with independent
+  per-junction controllers and no coordination between them.
+* **Coordination helps fixed time only a little.** `fixed_coordinated` beats `fixed_tuned` by
+  6–16 % in steady scenarios but only 3 % over whole days, and has longer maximum queues. With
+  short (300 m) links and demand that changes during the day, one common cycle per hour and a
+  wave on one corridor do not fit all four junctions; a sensing controller does better without
+  any offsets.
+* **Forecasts do not change control here.** Predictive is within 0.4 % of adaptive over whole
+  days; it is slightly better in the peaks (2–3 %, 5 of 7 days) and worse for the
+  worst-served approach (+13 %), the same trade-off as on the single intersection (section 3).
+  With and without neighbour features the results are practically identical, consistent with the
+  near-identical forecasts in `docs/ai.md` §9.
+* Not tried: predictive weights tuned on the grid's validation week, coordination of the sensing
+  controllers (e.g. passing upstream releases as a pressure term), multi-agent RL, longer links.
+
 ## Limitations
 
 * 3 seeds per scenario (sections 1–2), 7 days per split (sections 3–4), one training seed per RL policy; no confidence intervals or significance tests yet.
-* One isolated intersection, passenger cars only, no pedestrians, permissive left turns.
+* Sections 1–4: one isolated intersection; section 5: a 2×2 grid with 300 m links and fixed routes. Passenger cars only, no pedestrians, permissive left turns.
 * Synthetic demand: stationary rates inside each window (sections 1–2), smooth calendar profiles with independent noise (section 3).
-* The history used to train the model was collected under the adaptive controller.
+* The history used to train the models was collected under the adaptive controller (on both networks).
+* Predictive and adaptive weights were not re-tuned for the grid; one incident in the grid test week.
 * Adaptive weights are not tuned. The 30/30 fixed plan of section 1 is untuned; section 2 adds a Webster-tuned baseline.
 * SUMO is a simulation and does not perfectly represent real driver behaviour.
