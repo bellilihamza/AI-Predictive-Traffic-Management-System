@@ -49,6 +49,11 @@ controllers:
     max_cycle: 120
     max_flow_ratio: 0.9              # sum of flow ratios treated as oversaturated
     plan_interval: 3600              # one plan per hour on full-day runs
+  fixed_coordinated:
+    # Webster splits, a common cycle per hour and offsets for a green wave on the busiest
+    # corridor between junctions (multi-intersection networks only).
+    speed_ms: 13.89                  # progression speed (speed limit)
+    extra_offset_s: 0                # added to the 300 m link travel time
   adaptive:
     # Pressure of a phase group = sum over its approaches of
     #   queue_weight * queue_length + wait_weight * waiting_time + density_weight * density

@@ -146,6 +146,14 @@ class FixedTunedControllerConfig:
 
 
 @dataclass(frozen=True)
+class CoordinatedControllerConfig:
+    """Green wave on the busiest corridor between junctions (multi-intersection networks)."""
+
+    speed_ms: float = 13.89        # progression speed for offsets (the speed limit)
+    extra_offset_s: float = 0.0    # added to the link travel time (e.g. start-up delay)
+
+
+@dataclass(frozen=True)
 class AdaptiveControllerConfig:
     queue_weight: float = 1.0
     wait_weight: float = 0.1
@@ -174,6 +182,7 @@ class RLControllerConfig:
 class ControllersConfig:
     fixed: FixedControllerConfig = field(default_factory=FixedControllerConfig)
     fixed_tuned: FixedTunedControllerConfig = field(default_factory=FixedTunedControllerConfig)
+    fixed_coordinated: CoordinatedControllerConfig = field(default_factory=CoordinatedControllerConfig)
     adaptive: AdaptiveControllerConfig = field(default_factory=AdaptiveControllerConfig)
     predictive: PredictiveControllerConfig = field(default_factory=PredictiveControllerConfig)
     rl: RLControllerConfig = field(default_factory=RLControllerConfig)
@@ -312,6 +321,7 @@ def load_config(path: str | Path | None = None, env: Mapping[str, str] | None = 
             controllers=ControllersConfig(
                 fixed=FixedControllerConfig(**(controllers_raw.get("fixed") or {})),
                 fixed_tuned=FixedTunedControllerConfig(**(controllers_raw.get("fixed_tuned") or {})),
+                fixed_coordinated=CoordinatedControllerConfig(**(controllers_raw.get("fixed_coordinated") or {})),
                 adaptive=AdaptiveControllerConfig(**(controllers_raw.get("adaptive") or {})),
                 predictive=PredictiveControllerConfig(**(controllers_raw.get("predictive") or {})),
                 rl=RLControllerConfig(**(controllers_raw.get("rl") or {})),

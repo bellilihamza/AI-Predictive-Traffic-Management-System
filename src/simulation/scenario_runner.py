@@ -36,7 +36,7 @@ from src.traffic.state import PhaseGroup, TrafficState
 
 logger = logging.getLogger(__name__)
 
-CONTROLLERS = ("fixed", "fixed_tuned", "adaptive", "predictive", "rl", "rl_pred")
+CONTROLLERS = ("fixed", "fixed_tuned", "fixed_coordinated", "adaptive", "predictive", "rl", "rl_pred")
 
 DemandSchedule = Sequence[tuple[float, Mapping[str, float]]]
 
@@ -106,6 +106,17 @@ def build_controllers(name: str, cfg: AppConfig, spec: "SimulationSpec") -> Traf
     ``spec.demand_schedule`` is either one schedule or a mapping intersection id -> schedule.
     """
     schedules = spec.demand_schedule
+    if name == "fixed_coordinated":
+        from src.control.coordination import CoordinatedFixedController, coordinated_plans
+
+        per_junction = schedules if isinstance(schedules, Mapping) else {cfg.intersection.id: schedules}
+        if not per_junction or not all(per_junction.get(i) for i in cfg.net.ids):
+            raise ConfigurationError("fixed_coordinated needs the expected demand of every junction")
+        c = cfg.controllers.fixed_coordinated
+        plans = coordinated_plans(cfg.net, per_junction, cfg.signal, cfg.controllers.fixed_tuned,
+                                  c.speed_ms, c.extra_offset_s)
+        controllers = {i: CoordinatedFixedController(plans[i]) for i in cfg.net.ids}
+        return controllers if len(cfg.net.ids) > 1 else controllers[cfg.intersection.id]
     if len(cfg.net.ids) == 1:
         schedule = schedules[cfg.intersection.id] if isinstance(schedules, Mapping) else schedules
         return build_controller(name, cfg, schedule)

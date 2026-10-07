@@ -194,3 +194,22 @@ def test_network_needs_one_controller_per_junction():
     spec = scenario_spec("grid_normal", 600, cfg)
     with pytest.raises(ValueError):
         SimulationSession(spec, build_controller("adaptive", cfg), "adaptive", cfg)
+
+
+def test_coordinated_green_wave_on_grid(tmp_path):
+    """Downstream junctions start the corridor green about one link travel time after the upstream ones."""
+    from src.config import load_config
+    from src.simulation.scenario_runner import run_experiment
+
+    cfg = load_config(env={}).with_network("grid")
+    result = run_experiment("fixed_coordinated", "grid_peak", seed=1, duration=900, drain_limit=600, cfg=cfg,
+                            output_root=tmp_path, experiment_id="EXP-WAVE")
+    starts = {j: [a["sim_time"] for a in result.actions if a["intersection_id"] == j and a["phase"] == "NS_GREEN"]
+              for j in "ABCD"}
+    for j in "ABCD":
+        rows = [a for a in result.actions if a["intersection_id"] == j]
+        validate_sequence([SignalPhase.NS_GREEN] + [SignalPhase(a["phase"]) for a in rows])
+    # steady state: every NS-green start at C follows one at A by ~21.6 s (300 m at 13.89 m/s)
+    late_a = [t for t in starts["A"] if t > 300]
+    lags = [min((c - a) for c in starts["C"] if c >= a) for a in late_a if any(c >= a for c in starts["C"])]
+    assert lags and all(abs(lag - 21.6) <= 1.0 for lag in lags)

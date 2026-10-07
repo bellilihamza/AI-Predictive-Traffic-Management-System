@@ -87,6 +87,11 @@ def explain_decision(reason: Mapping[str, Any], phase: str | None = None) -> Exp
                                facts, rule)
         return Explanation(f"Fixed-time plan: {name} green of {_fmt(reason.get('green_duration'), ' s')} finished.",
                            facts, rule)
+    if rule == "coordinated_cycle":
+        return Explanation(f"Coordinated plan: cycle {_fmt(reason.get('cycle'), ' s')}, offset "
+                           f"{_fmt(reason.get('offset'), ' s')}, at {_fmt(reason.get('cycle_position'), ' s')} "
+                           f"in the cycle (NS {_fmt(reason.get('green_ns'), ' s')} / EW "
+                           f"{_fmt(reason.get('green_ew'), ' s')} green).", facts, rule)
     if rule == "rl":
         verb = "Ending" if reason.get("rl_action") == "SWITCH" else "Holding"
         return Explanation(f"{verb} {name} green: decision of the learned policy.", facts, rule)
