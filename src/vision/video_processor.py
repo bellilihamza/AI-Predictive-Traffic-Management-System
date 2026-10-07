@@ -135,24 +135,26 @@ class VideoTrafficSource:
         stride = max(1, self.cfg.frame_stride)
         next_emit, frame_index = 1.0, 0
         wall = time.perf_counter()
-        for frame_index, t, frame in reader.frames():
-            self.stats.frames_decoded = frame_index + 1
-            if frame_index % stride:
-                continue
-            tracks = self.tracker.update(frame)
-            self.stats.frames_processed += 1
-            self.stats.tracks_seen.update(tr.id for tr in tracks)
-            self.mapper.update(t, tracks)
+        try:
+            for frame_index, t, frame in reader.frames():
+                self.stats.frames_decoded = frame_index + 1
+                if frame_index % stride:
+                    continue
+                tracks = self.tracker.update(frame)
+                self.stats.frames_processed += 1
+                self.stats.tracks_seen.update(tr.id for tr in tracks)
+                self.mapper.update(t, tracks)
+                if self.counter is not None:
+                    self.counter.update(frame_index, tracks)
+                if self.on_frame is not None:
+                    self.on_frame(frame_index, t, frame, tracks)
+                while t >= next_emit:
+                    yield self._state(next_emit, frame_index)
+                    next_emit += 1.0
+        finally:   # also when the consumer stops early (generator closed)
             if self.counter is not None:
-                self.counter.update(frame_index, tracks)
-            if self.on_frame is not None:
-                self.on_frame(frame_index, t, frame, tracks)
-            while t >= next_emit:
-                yield self._state(next_emit, frame_index)
-                next_emit += 1.0
-        if self.counter is not None:
-            self.counter.finish()
-        self.stats.processing_seconds = time.perf_counter() - wall
+                self.counter.finish()
+            self.stats.processing_seconds = time.perf_counter() - wall
 
     def _state(self, t: float, frame_index: int) -> TrafficState:
         directions = self.mapper.direction_states(self.shadow.time_since_green(t))

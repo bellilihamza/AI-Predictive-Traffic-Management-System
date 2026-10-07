@@ -1,0 +1,31 @@
+# Camera template for the AI City Challenge 2020, Track 1 (vehicle counting by movement).
+#
+# The dataset is licensed (request it on the challenge website; research use, no redistribution).
+# Put the files under datasets/external/aicity2020/ (git-ignored) and copy this file to
+# configs/cameras/aicity_cam_<N>.yaml for each camera you use.
+#
+# Approach polygons and stop lines are in pixels of that camera's frames. Draw them from the frame
+# written by:  python scripts/process_video.py --camera aicity_cam_<N> --reference-frame
+# Approaches are where vehicles come FROM (north = vehicles driving south into the junction), as in
+# SUMO. Only list the approaches the camera actually sees; the others are reported as unobserved.
+name: aicity_cam_N
+description: "AI City 2020 Track 1, camera N"
+data_label: "AI City Challenge 2020 video (licensed, not redistributed)"
+video: datasets/external/aicity2020/videos/cam_N.mp4
+intersection_id: CAM_N
+start_time: "2020-01-01T08:00:00"   # clock time of the first frame (not given by the dataset; any fixed time)
+# fps: 10                           # only if the container reports a wrong frame rate
+metres_per_pixel: 0.05              # rough ground scale near the stop lines; speeds are approximate
+
+approaches:
+  north:
+    polygon: [[0, 0], [100, 0], [100, 100], [0, 100]]   # REPLACE with the real lane area
+    stop_line: [[0, 100], [100, 100]]                   # optional; without it, leaving the zone = throughput
+    capacity: 20                                        # vehicles that fill the zone (density = count / capacity)
+
+aicity:
+  roi: datasets/external/aicity2020/ROIs/cam_N.txt
+  movements: datasets/external/aicity2020/movements/cam_N.json
+  ground_truth: datasets/external/aicity2020/gt/counts.txt     # if the download includes ground truth
+  video_id: 1                       # this video's id in list_video_id.txt / the ground-truth file
+  movement_approach: {1: north}     # movement id -> approach it starts from

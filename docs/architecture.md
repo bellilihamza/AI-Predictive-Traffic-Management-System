@@ -204,6 +204,18 @@ byte-identical before and after the session generalisation.
 Each network has its own history database (`datasets/traffic_<network>.db`) and forecast models
 (metadata `network` field); loading a model on another network is refused.
 
+## Vision (milestone 4)
+
+```text
+recorded video ─► YoloTracker (YOLO + ByteTrack) ─► ZoneMapper ─► TrafficState(source=CAMERA)
+                                                                        │
+                                       ShadowSignal (controller + SafetyLayer, advisory) ◄┘
+```
+
+`src/vision/` is the only code that knows about YOLO, OpenCV or pixels; it produces ordinary
+`TrafficState`s, so controllers, `MinuteAggregator` and storage are reused unchanged. Details,
+definitions and the shadow mode: `docs/vision.md`.
+
 ## Not in this milestone
 
-YOLO / tracking (milestone 4) and multi-agent RL on the network.
+Live cameras, a dashboard video view and multi-agent RL on the network.

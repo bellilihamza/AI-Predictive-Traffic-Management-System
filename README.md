@@ -11,7 +11,7 @@ The project is built in milestones (spec §88–92). **Current status: milestone
 | 1 | SUMO intersection + TraCI + `TrafficState` + fixed & adaptive controllers + safety layer + metrics | ✅ done |
 | 2 | Tuned fixed baseline + synthetic history (SQLite) + prediction models + predictive controller | ✅ done |
 | 3 | PPO controllers (`rl`, `rl_pred`) behind the safety layer + comparison | ✅ done |
-| 4 | YOLO + tracking → `TrafficState` from video | not started |
+| 4 | YOLO + tracking → `TrafficState` from video | pipeline built and tested; evaluation on AI City data waiting for data access |
 | 5 | Dashboard + API ✅ · 2×2 multi-intersection grid with coordination and neighbour features ✅ · advanced prediction (LSTM/GRU), multi-agent RL: not started | partly done |
 
 ## Quick start
@@ -57,7 +57,7 @@ SUMO ─TraCI─► TraciAdapter ─► TrafficState ─► Controller ─► Sa
 
 * **SUMO network**: one 4-arm signalised intersection, 300 m approaches, 2 lanes each, 50 km/h.
 * **6 synthetic scenarios**: normal, morning_peak, evening_peak, weekend, abnormal (sudden north surge), asymmetric.
-* **`TrafficState`**: the common abstraction that SUMO produces today and the vision pipeline will produce later.
+* **`TrafficState`**: the common abstraction produced by SUMO and, since milestone 4, by the vision pipeline from video.
 * **Controllers**: `FixedTimeController` (30 s / 30 s) and `AdaptiveController` (queue + waiting time + density pressure, hysteresis, starvation guard).
 * **Safety layer**: every signal change goes GREEN → YELLOW (3 s) → ALL_RED (1 s) → GREEN; min green 10 s, max green 60 s.
 * **Metrics**: waiting time, queue length (avg / max), travel time, stops, throughput, fuel, CO₂, fairness (Jain index over per-direction waits).
@@ -100,6 +100,11 @@ On the grid's test week the per-junction sensing controllers again beat both fix
 ([`docs/experiments.md`](docs/experiments.md) §5). The dashboard shows the network and lets you
 inspect each junction.
 
+**Vision (milestone 4)** (`pip install -r requirements-vision.txt`): recorded video → YOLO →
+ByteTrack → hand-drawn approach zones → the same `TrafficState` (source `CAMERA`), with AI City
+Challenge-style vehicle counting per movement. The real signal in a video is not observed, so a
+controller runs in advisory *shadow mode* on the camera stream. See [`docs/vision.md`](docs/vision.md).
+
 ![Live dashboard](docs/screenshots/live.png)
 
 ![Network view](docs/screenshots/network.png)
@@ -117,6 +122,7 @@ src/traffic/        TrafficState, feature maths, per-step metrics, minute aggreg
 src/simulation/     SUMO client (traci/libsumo), TraCI adapter, session/runner, demand (+ network OD demand), history
 src/control/        controller interface, safety layer, fixed / Webster / coordinated, adaptive, predictive controllers
 src/control/rl/     RL observation/reward, gymnasium environment, PPO training, RLController
+src/vision/         video -> YOLO + ByteTrack -> approach zones -> TrafficState (optional extras)
 src/database/       SQLAlchemy models and repository (SQLite by default)
 src/prediction/     features, models, training, evaluation, model registry, online predictor
 src/evaluation/     trip metrics, fairness, window metrics, comparison reports
@@ -124,7 +130,7 @@ models/prediction/  trained model metadata and reports (binaries git-ignored, re
 models/rl/          trained PPO policies (small, committed) with metadata and learning curves
 tests/              unit/, integration/ (TraCI), simulation/ (end-to-end)
 experiments/        run outputs (per-run folders git-ignored) and comparison summaries
-docs/               architecture, setup, ai, rl, experiments, api (+ screenshots)
+docs/               architecture, setup, ai, rl, experiments, api, vision (+ screenshots)
 ```
 
 ## Data and claims

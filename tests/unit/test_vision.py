@@ -129,3 +129,11 @@ def test_aicity_files_and_counting(tmp_path):
     acc = count_accuracy(predicted, [(19, 1, 1), (14, 2, 2), (15, 2, 1)], n_frames=20, segments=2)
     assert acc["vehicles_truth"] == 3 and acc["total_abs_error"] == 1
     assert acc["per_movement_class"]["movement_2_class_1"] == {"predicted": 0, "truth": 1}
+
+
+def test_aicity_template_parses():
+    from src.vision.camera import load_camera
+
+    cam = load_camera("aicity_template")
+    assert cam.aicity.movement_approach == {1: Direction.NORTH}
+    assert "licensed" in cam.data_label and str(cam.video).endswith("cam_N.mp4")

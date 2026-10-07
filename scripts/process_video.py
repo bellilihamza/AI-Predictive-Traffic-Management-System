@@ -1,0 +1,211 @@
+"""Recorded video -> YOLO + ByteTrack -> approach zones -> TrafficState stream (milestone 4).
+
+Usage:
+    # check the camera's zones on the first frame (writes reference.png, no detection)
+    python scripts/process_video.py --camera aicity_cam_1 --reference-frame
+    # full run: per-second states, minute rows, shadow-controller actions, AI City counts
+    python scripts/process_video.py --camera aicity_cam_1 --controller adaptive --annotate
+    python scripts/process_video.py --camera aicity_cam_1 --max-seconds 120 --store
+
+Writes experiments/vision/<camera>-<timestamp>/ (git-ignored: derived from licensed video):
+    states.jsonl        one TrafficState per second (source CAMERA)
+    minutes.csv         one-minute rows per approach (same aggregation as the SUMO history)
+    shadow_actions.csv  signal changes the shadow controller would have made (ADVISORY ONLY)
+    counts.txt          per-movement counts in AI City Track 1 format (when the camera has movements)
+    summary.json        frames, processing speed, totals, labels
+    annotated.mp4       with --annotate: zones, boxes and track ids for checking by eye
+--store also writes the run and its minute rows to datasets/traffic_camera.db (source CAMERA).
+
+The real signal in the video is not observed or controlled: the shadow controller's decisions
+are advisory and never sent anywhere.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src.config import AppConfig, load_config  # noqa: E402
+from src.logging_config import setup_logging  # noqa: E402
+from src.simulation.scenario_runner import build_controller  # noqa: E402
+from src.traffic.aggregation import MinuteAggregator  # noqa: E402
+from src.traffic.state import Direction  # noqa: E402
+from src.vision.aicity import MovementCounter, load_movements, load_roi, write_counts  # noqa: E402
+from src.vision.camera import CameraConfig, load_camera  # noqa: E402
+from src.vision.video_processor import ShadowSignal, VideoReader, VideoTrafficSource  # noqa: E402
+
+SHADOW_NOTE = "shadow control is advisory only: the real signal in the video was not observed or controlled"
+DIRECTION_BGR = {Direction.NORTH: (214, 120, 42), Direction.SOUTH: (52, 104, 235),
+                 Direction.EAST: (122, 175, 27), Direction.WEST: (0, 161, 237)}   # series-1..4 of the dashboard
+
+
+def draw_zones(frame, camera: CameraConfig, movements=None) -> None:
+    import cv2
+    import numpy as np
+
+    for d, zone in camera.approaches.items():
+        pts = np.array(zone.polygon, dtype=np.int32)
+        cv2.polylines(frame, [pts], True, DIRECTION_BGR[d], 2)
+        cv2.putText(frame, d.value, tuple(pts[0]), cv2.FONT_HERSHEY_SIMPLEX, 0.6, DIRECTION_BGR[d], 2)
+        if zone.stop_line:
+            a, b = (tuple(int(v) for v in p) for p in zone.stop_line)
+            cv2.line(frame, a, b, (255, 255, 255), 2)
+    for movement, line in (movements or {}).items():
+        pts = np.array(line, dtype=np.int32)
+        cv2.polylines(frame, [pts], False, (200, 200, 200), 1)
+        cv2.arrowedLine(frame, tuple(pts[-2]), tuple(pts[-1]), (200, 200, 200), 1, tipLength=0.3)
+        cv2.putText(frame, f"m{movement}", tuple(pts[-1]), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
+
+
+def reference_frame(camera: CameraConfig, out: Path, movements=None) -> Path:
+    import cv2
+
+    reader = VideoReader(camera.video, camera.fps)
+    _, _, frame = next(reader.frames())
+    draw_zones(frame, camera, movements)
+    path = out / "reference.png"
+    cv2.imwrite(str(path), frame)
+    return path
+
+
+def make_controller(name: str, cfg: AppConfig):
+    if name not in ("fixed", "adaptive"):
+        raise SystemExit("--controller must be fixed or adaptive (forecasting models were trained on SUMO data)")
+    return build_controller(name, cfg)
+
+
+def store(cfg: AppConfig, run_id: str, camera: CameraConfig, controller: str, rows: list[dict], seconds: float,
+          summary: dict) -> str:
+    from src.database.database import get_engine, init_db
+    from src.database.repository import TrafficRepository
+
+    engine = get_engine(None, "camera")
+    init_db(engine)
+    repo = TrafficRepository(engine)
+    repo.ensure_intersection(camera.intersection_id, f"Camera {camera.name}: {camera.description}",
+                             {"camera": camera.name, "observed_directions": [d.value for d in camera.observed]})
+    repo.save_run({"id": run_id, "purpose": "camera", "scenario": camera.name, "day_type": None,
+                   "start_time": camera.start_time, "duration_s": seconds, "controller": f"shadow:{controller}",
+                   "seed": 0, "model_version": None, "source": "CAMERA", "is_synthetic": False,
+                   "metrics": {k: v for k, v in summary.items() if isinstance(v, (int, float))}}, replace=True)
+    repo.add_observations({**r, "run_id": run_id, "source": "CAMERA"} for r in rows)
+    return str(engine.url)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--camera", required=True, help="name in configs/cameras/ or path to a camera YAML")
+    parser.add_argument("--controller", default="adaptive", help="shadow controller: fixed | adaptive")
+    parser.add_argument("--reference-frame", action="store_true", help="only draw the zones on the first frame")
+    parser.add_argument("--annotate", action="store_true", help="also write annotated.mp4")
+    parser.add_argument("--max-seconds", type=float, default=None, help="stop after this much video")
+    parser.add_argument("--store", action="store_true", help="store minute rows in datasets/traffic_camera.db")
+    args = parser.parse_args()
+
+    cfg = load_config()
+    setup_logging("WARNING")
+    camera = load_camera(args.camera, cfg.vision)
+    movements = roi = None
+    if camera.aicity and camera.aicity.movements:
+        movements = load_movements(camera.aicity.movements)
+        roi = load_roi(camera.aicity.roi) if camera.aicity.roi else None
+    run_id = f"CAM-{camera.name}-{datetime.now():%Y%m%d-%H%M%S}"
+    out = cfg.paths.experiments_dir / "vision" / run_id
+    out.mkdir(parents=True, exist_ok=True)
+
+    if args.reference_frame:
+        print(f"Zones drawn on the first frame: {reference_frame(camera, out, movements)}")
+        return
+
+    from src.vision.tracker import YoloTracker
+
+    tracker = YoloTracker(cfg.vision)
+    shadow = ShadowSignal(make_controller(args.controller, cfg), args.controller, cfg.signal)
+    counter = MovementCounter(roi, movements) if movements else None
+
+    writer = None
+    if args.annotate:
+        import cv2
+
+        reader = VideoReader(camera.video, camera.fps)
+        writer = cv2.VideoWriter(str(out / "annotated.mp4"), cv2.VideoWriter_fourcc(*"mp4v"),
+                                 reader.fps / max(1, cfg.vision.frame_stride), (reader.width, reader.height))
+
+        def on_frame(index, t, frame, tracks):
+            draw_zones(frame, camera, movements)
+            for tr in tracks:
+                x1, y1, x2, y2 = (int(v) for v in tr.bbox)
+                label = f"{tr.id} {tr.cls}"
+                cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 0), 4)
+                cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 255, 255), 2)
+                cv2.putText(frame, label, (x1, max(12, y1 - 5)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 4)
+                cv2.putText(frame, label, (x1, max(12, y1 - 5)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+            cv2.putText(frame, f"t={t:6.1f}s  shadow {shadow.phase.value} (advisory)", (10, 20),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+            writer.write(frame)
+    else:
+        on_frame = None
+
+    source = VideoTrafficSource(camera, cfg.vision, tracker, shadow, counter, on_frame)
+    aggregator = MinuteAggregator(camera.intersection_id)
+    observed = {d.value for d in camera.observed}
+    rows: list[dict] = []
+    seconds = 0.0
+    states = source.states()
+    with (out / "states.jsonl").open("w", encoding="utf-8") as f:
+        for state in states:
+            f.write(json.dumps({**state.to_dict(), "metadata": dict(state.metadata),
+                                "phase": state.intersection().signal_phase.value}) + "\n")
+            rows.extend(r for r in aggregator.add(state) if r["direction"] in observed)
+            seconds = state.sim_time
+            if args.max_seconds and seconds >= args.max_seconds:
+                break
+    states.close()   # releases the video and finishes the movement counter
+    rows.extend(r for r in aggregator.flush() if r["samples"] >= 30 and r["direction"] in observed)
+    if writer is not None:
+        writer.release()
+
+    with (out / "minutes.csv").open("w", newline="", encoding="utf-8") as f:
+        if rows:
+            w = csv.DictWriter(f, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
+    with (out / "shadow_actions.csv").open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["t", "timestamp", "phase", "previous_phase", "action", "controller_type",
+                                          "advisory"])
+        w.writeheader()
+        w.writerows(shadow.actions)
+    if counter is not None:
+        write_counts(counter.events, camera.aicity.video_id or 0, out / "counts.txt")
+
+    stats = source.stats
+    summary = {
+        "run_id": run_id, "camera": camera.name, "video": str(camera.video),
+        "camera_config": str(Path(args.camera).resolve()) if Path(args.camera).suffix
+        else str(cfg.vision.cameras_dir / f"{args.camera}.yaml"), "data_label": camera.data_label, "shadow_note": SHADOW_NOTE,
+        "model": cfg.vision.model, "tracker": cfg.vision.tracker, "shadow_controller": args.controller,
+        "video_seconds": seconds, "fps_video": stats.fps_video, "frames_decoded": stats.frames_decoded,
+        "frames_processed": stats.frames_processed, "frame_stride": cfg.vision.frame_stride,
+        "processing_seconds": round(stats.processing_seconds, 1),
+        "processing_fps": round(stats.frames_processed / stats.processing_seconds, 2) if stats.processing_seconds else None,
+        "tracks": len(stats.tracks_seen),
+        "arrivals": {d: sum(r["arrivals"] for r in rows if r["direction"] == d) for d in sorted(observed)},
+        "counted_vehicles": len(counter.events) if counter else None,
+        "unassigned_tracks": counter.unassigned if counter else None,
+        "shadow_signal_changes": len(shadow.actions),
+    }
+    if args.store:
+        summary["database"] = store(cfg, run_id, camera, args.controller, rows, seconds, summary)
+    (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(json.dumps(summary, indent=2))
+    print(f"Outputs in {out}")
+
+
+if __name__ == "__main__":
+    main()

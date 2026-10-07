@@ -57,6 +57,7 @@ class CameraConfig:
     fps: float | None = None             # override the container's frame rate
     aicity: AICityFiles | None = None
     description: str = ""
+    data_label: str = "recorded video"   # e.g. "AI City Challenge 2020 (licensed, not redistributed)"
 
     @property
     def observed(self) -> list[Direction]:
@@ -101,7 +102,7 @@ def parse_camera(raw: Mapping[str, Any], name: str) -> CameraConfig:
             start_time=datetime.fromisoformat(str(raw.get("start_time", "2020-01-01T00:00:00"))),
             approaches=zones, metres_per_pixel=float(raw.get("metres_per_pixel", 0.05)),
             fps=float(raw["fps"]) if raw.get("fps") else None, aicity=aicity,
-            description=raw.get("description", ""))
+            description=raw.get("description", ""), data_label=raw.get("data_label", "recorded video"))
     except (KeyError, ValueError) as exc:
         raise ConfigurationError(f"Invalid camera config {name}: {exc}") from exc
 

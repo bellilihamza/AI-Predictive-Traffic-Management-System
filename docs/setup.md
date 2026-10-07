@@ -33,6 +33,12 @@ Optional reinforcement-learning extras (milestone 3):
 pip install -r requirements-rl.txt   # gymnasium, stable-baselines3, torch (CPU build on Windows)
 ```
 
+Optional vision extras (milestone 4, `docs/vision.md`):
+
+```powershell
+pip install -r requirements-vision.txt   # ultralytics (YOLO + ByteTrack), OpenCV
+```
+
 Dashboard (needs Node.js 20+):
 
 ```powershell
