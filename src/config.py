@@ -105,6 +105,7 @@ class RLControllerConfig:
     model: str | None = None         # policy id under models/rl for `rl`; None = latest ppo_v*
     model_pred: str | None = None    # policy id for `rl_pred`; None = latest ppo_pred_v*
     decision_interval: float = 5.0   # seconds between agent decisions while green
+    query_after_min_green: bool = True  # only ask the agent once a switch is allowed
 
 
 @dataclass(frozen=True)
@@ -137,7 +138,7 @@ class RLConfig:
 
     models_dir: Path = PROJECT_ROOT / "models/rl"
     reward: Mapping[str, float] = field(default_factory=lambda: {
-        "queue": 1.0, "wait": 0.5, "throughput": 0.5, "starvation": 1.0, "switch": 0.05})
+        "queue": 1.0, "wait": 0.5, "throughput": 0.2, "starvation": 1.0, "switch": 0.05})
     episode_seconds: int = 3600
     warmup_seconds: int = 300
     total_timesteps: int = 300_000

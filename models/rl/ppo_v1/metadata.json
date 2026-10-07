@@ -1,0 +1,160 @@
+{
+  "model_id": "ppo_v1",
+  "variant": "ppo",
+  "created_at": "2026-10-07T15:12:40",
+  "data_label": "synthetic/simulated",
+  "use_prediction": false,
+  "prediction_model": null,
+  "observation": [
+    "north_queue",
+    "north_waiting",
+    "north_density",
+    "north_vehicles",
+    "north_red_time",
+    "south_queue",
+    "south_waiting",
+    "south_density",
+    "south_vehicles",
+    "south_red_time",
+    "east_queue",
+    "east_waiting",
+    "east_density",
+    "east_vehicles",
+    "east_red_time",
+    "west_queue",
+    "west_waiting",
+    "west_density",
+    "west_vehicles",
+    "west_red_time",
+    "ns_green",
+    "ew_green",
+    "time_in_phase"
+  ],
+  "actions": [
+    "KEEP",
+    "SWITCH"
+  ],
+  "decision_interval": 5,
+  "reward_weights": {
+    "queue": 1.0,
+    "wait": 0.5,
+    "throughput": 0.5,
+    "starvation": 1.0,
+    "switch": 0.05
+  },
+  "episode_seconds": 3600,
+  "warmup_seconds": 300,
+  "training_days": [
+    "2026-03-02",
+    "2026-03-03",
+    "2026-03-04",
+    "2026-03-05",
+    "2026-03-06",
+    "2026-03-07",
+    "2026-03-08",
+    "2026-03-09",
+    "2026-03-10",
+    "2026-03-11",
+    "2026-03-12",
+    "2026-03-13",
+    "2026-03-14",
+    "2026-03-15",
+    "2026-03-16",
+    "2026-03-17",
+    "2026-03-18",
+    "2026-03-19",
+    "2026-03-20",
+    "2026-03-21",
+    "2026-03-22"
+  ],
+  "eval_days": [
+    "2026-03-23",
+    "2026-03-27"
+  ],
+  "timesteps": 301056,
+  "n_envs": 4,
+  "seed": 0,
+  "ppo": {
+    "learning_rate": 0.0003,
+    "n_steps": 512,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.98,
+    "gae_lambda": 0.95,
+    "ent_coef": 0.01,
+    "clip_range": 0.2,
+    "net_arch": [
+      64,
+      64
+    ]
+  },
+  "selected_checkpoint_timesteps": 150000,
+  "selected_by": "lowest mean avg_waiting_time on eval_days (validation week)",
+  "evaluations": [
+    {
+      "timesteps": 50000,
+      "avg_waiting_time": 15.747141446187769,
+      "avg_queue_length": 7.775269097222222,
+      "max_queue_length": 37.0,
+      "avg_travel_time": 83.09706877134995,
+      "worst_direction_avg_wait": 26.069374426895827,
+      "eval_seconds": 80.0
+    },
+    {
+      "timesteps": 100000,
+      "avg_waiting_time": 15.747141446187769,
+      "avg_queue_length": 7.775269097222222,
+      "max_queue_length": 37.0,
+      "avg_travel_time": 83.09706877134995,
+      "worst_direction_avg_wait": 26.069374426895827,
+      "eval_seconds": 76.4
+    },
+    {
+      "timesteps": 150000,
+      "avg_waiting_time": 13.946520124853897,
+      "avg_queue_length": 6.803680555555555,
+      "max_queue_length": 38.5,
+      "avg_travel_time": 74.87294395397254,
+      "worst_direction_avg_wait": 20.682383893481003,
+      "eval_seconds": 74.3
+    },
+    {
+      "timesteps": 200000,
+      "avg_waiting_time": 14.34523973059909,
+      "avg_queue_length": 7.015364583333334,
+      "max_queue_length": 48.0,
+      "avg_travel_time": 74.37566762489696,
+      "worst_direction_avg_wait": 21.19239875636415,
+      "eval_seconds": 73.4
+    },
+    {
+      "timesteps": 250000,
+      "avg_waiting_time": 19.78231641378946,
+      "avg_queue_length": 9.916857638888889,
+      "max_queue_length": 51.5,
+      "avg_travel_time": 77.47722359657739,
+      "worst_direction_avg_wait": 29.228446946354147,
+      "eval_seconds": 78.7
+    },
+    {
+      "timesteps": 300000,
+      "avg_waiting_time": 27.599370381560977,
+      "avg_queue_length": 13.787569444444445,
+      "max_queue_length": 75.5,
+      "avg_travel_time": 86.63667613276138,
+      "worst_direction_avg_wait": 43.98671009430173,
+      "eval_seconds": 79.5
+    },
+    {
+      "timesteps": 301056,
+      "avg_waiting_time": 29.130835607724723,
+      "avg_queue_length": 14.564748263888887,
+      "max_queue_length": 76.0,
+      "avg_travel_time": 88.37858232271401,
+      "worst_direction_avg_wait": 46.76367793393992,
+      "eval_seconds": 81.0
+    }
+  ],
+  "episodes": 416,
+  "training_seconds": 1080.2
+}

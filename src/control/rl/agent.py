@@ -8,7 +8,7 @@ from typing import Any
 
 from src.config import AppConfig
 from src.control.base import ControlDecision, TrafficController
-from src.control.rl.observation import DecisionSchedule, action_reason, build_observation
+from src.control.rl.observation import DecisionSchedule, ObservationNormalizer, action_reason, build_observation
 from src.traffic.state import TrafficState
 
 VARIANTS = {"rl": "ppo", "rl_pred": "ppo_pred"}
@@ -39,14 +39,16 @@ class RLController(TrafficController):
     """
 
     def __init__(self, policy: Any, *, use_prediction: bool, max_green: float, decision_interval: float,
+                 min_green_gate: float = 0.0, normalizer: ObservationNormalizer | None = None,
                  name: str = "rl", model_version: str = "unknown") -> None:
         self.policy = policy
         self.use_prediction = use_prediction
         self.needs_prediction = use_prediction
         self.max_green = max_green
+        self.normalizer = normalizer
         self.name = name
         self.model_version = model_version
-        self._schedule = DecisionSchedule(decision_interval)
+        self._schedule = DecisionSchedule(decision_interval, min_green_gate)
 
     @classmethod
     def from_registry(cls, cfg: AppConfig, controller_name: str, model_id: str | None = None) -> "RLController":
@@ -55,8 +57,12 @@ class RLController(TrafficController):
         path = resolve_policy_path(cfg.rl.models_dir, VARIANTS[controller_name], model_id)
         meta = json.loads((path / "metadata.json").read_text(encoding="utf-8"))
         policy = PPO.load(path / "model.zip", device="cpu")
+        norm_path = path / "obs_normalization.json"
+        normalizer = (ObservationNormalizer.from_dict(json.loads(norm_path.read_text(encoding="utf-8")))
+                      if norm_path.is_file() else None)
         return cls(policy, use_prediction=meta["use_prediction"], max_green=cfg.signal.max_green,
-                   decision_interval=meta["decision_interval"], name=controller_name, model_version=meta["model_id"])
+                   decision_interval=meta["decision_interval"], min_green_gate=meta.get("min_green_gate", 0.0),
+                   normalizer=normalizer, name=controller_name, model_version=meta["model_id"])
 
     def reset(self) -> None:
         self._schedule.reset()
@@ -65,6 +71,8 @@ class RLController(TrafficController):
         if not self._schedule.should_query(state):
             return ControlDecision.keep(rule="rl_wait")
         obs = build_observation(state, prediction, self.max_green, self.use_prediction)
+        if self.normalizer is not None:
+            obs = self.normalizer(obs)
         action, probabilities = self._act(obs)
         reason = {"rule": "rl", "model": self.model_version, **action_reason(probabilities, action)}
         return ControlDecision.switch(**reason) if action == 1 else ControlDecision.keep(**reason)

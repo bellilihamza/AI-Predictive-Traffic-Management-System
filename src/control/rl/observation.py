@@ -96,32 +96,55 @@ def compute_reward(states: Sequence[TrafficState], agent_switched: bool, weights
 
 
 class DecisionSchedule:
-    """When the agent is asked: at the first green second of a phase, then every ``interval`` s while green.
+    """When the agent is asked: as soon as a green phase may be ended, then every ``interval`` s while green.
 
+    With ``min_green`` > 0 the agent is only queried once the safety layer
+    would actually allow a switch, so every decision it makes has an effect.
     Used by both the environment and :class:`RLController`, so the deployed
     agent is queried at exactly the moments it was trained on.
     """
 
-    def __init__(self, interval: float) -> None:
+    def __init__(self, interval: float, min_green: float = 0.0) -> None:
         if interval <= 0:
             raise ValueError("decision interval must be positive")
         self.interval = interval
+        self.min_green = min_green
         self.reset()
 
     def reset(self) -> None:
-        self._was_green = False
+        self._was_eligible = False
         self._next_query = float("-inf")
 
     def should_query(self, state: TrafficState) -> bool:
         inter = state.intersection()
-        if not inter.signal_phase.is_green:
-            self._was_green = False
+        if not inter.signal_phase.is_green or inter.time_in_phase < self.min_green:
+            self._was_eligible = False
             return False
-        due = (not self._was_green) or state.sim_time >= self._next_query
-        self._was_green = True
+        due = (not self._was_eligible) or state.sim_time >= self._next_query
+        self._was_eligible = True
         if due:
             self._next_query = state.sim_time + self.interval
         return due
+
+
+class ObservationNormalizer:
+    """Running-statistics normalisation saved from training (stable-baselines3 VecNormalize)."""
+
+    def __init__(self, mean, var, clip: float = 10.0, epsilon: float = 1e-8) -> None:
+        self.mean = np.asarray(mean, dtype=np.float32)
+        self.var = np.asarray(var, dtype=np.float32)
+        self.clip = clip
+        self.epsilon = epsilon
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        return np.clip((obs - self.mean) / np.sqrt(self.var + self.epsilon), -self.clip, self.clip).astype(np.float32)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"mean": self.mean.tolist(), "var": self.var.tolist(), "clip": self.clip, "epsilon": self.epsilon}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "ObservationNormalizer":
+        return cls(d["mean"], d["var"], d.get("clip", 10.0), d.get("epsilon", 1e-8))
 
 
 def action_reason(probabilities: Any, action: int) -> dict[str, Any]:

@@ -71,6 +71,7 @@ controllers:
     model: null               # PPO policy id for `rl` (e.g. ppo_v1); null = latest ppo_v*
     model_pred: null          # policy for `rl_pred` (observation includes forecasts); null = latest ppo_pred_v*
     decision_interval: 5      # seconds between agent decisions while a phase is green
+    query_after_min_green: true  # ask the agent only once the safety layer would allow a switch
 
 prediction:
   horizons: [5, 15]         # minutes ahead
@@ -94,7 +95,7 @@ rl:
   reward:                   # per decision step; each term is normalised (see src/control/rl/observation.py)
     queue: 1.0              # - mean halted vehicles at the intersection / 10
     wait: 0.5               # - mean waiting time over approaches / 60 s
-    throughput: 0.5         # + vehicles that crossed the stop line / 5
+    throughput: 0.2         # + vehicles that crossed the stop line / 5
     starvation: 1.0         # - 1 if an approach with vehicles has been red > max_red_wait
     switch: 0.05            # - 1 per switch the agent triggers (signal stability)
   episode_seconds: 3600     # one hour of a random training-week day per episode

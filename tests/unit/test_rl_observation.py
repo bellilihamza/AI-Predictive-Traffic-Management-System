@@ -100,3 +100,25 @@ def test_rl_controller_only_proposes_on_schedule():
     assert c.decide(_at(P.NS_YELLOW, 10)).action is Action.KEEP
     c.reset()
     assert c.decide(_at(P.NS_GREEN, 11)).action is Action.SWITCH
+
+
+def _green_at(t, time_in_phase):
+    s = make_state(P.NS_GREEN, time_in_phase)
+    object.__setattr__(s, "sim_time", float(t))
+    return s
+
+
+def test_schedule_with_min_green_gate_only_asks_when_a_switch_is_possible():
+    sched = DecisionSchedule(5, min_green=10)
+    asked = [t for t in range(0, 25) if sched.should_query(_green_at(t, t))]
+    assert asked == [10, 15, 20]
+
+
+def test_observation_normalizer_round_trip():
+    from src.control.rl.observation import ObservationNormalizer
+
+    n = ObservationNormalizer([0.5, 0.0], [0.25, 1.0], clip=2.0)
+    out = n(np.array([1.0, 5.0], dtype=np.float32))
+    assert out[0] == pytest.approx(1.0, abs=1e-4) and out[1] == pytest.approx(2.0)   # second value clipped
+    again = ObservationNormalizer.from_dict(n.to_dict())
+    assert np.allclose(again(np.array([0.5, 0.0], dtype=np.float32)), [0.0, 0.0])

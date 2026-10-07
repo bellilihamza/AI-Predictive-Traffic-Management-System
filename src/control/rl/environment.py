@@ -76,7 +76,8 @@ class SumoSignalEnv(gym.Env):
         self._safety: SafetyLayer | None = None
         self._predictor = None
         self._prediction = None
-        self._schedule = DecisionSchedule(self.decision_interval)
+        gate = self.cfg.signal.min_green if self.cfg.controllers.rl.query_after_min_green else 0.0
+        self._schedule = DecisionSchedule(self.decision_interval, gate)
         self._state: TrafficState | None = None
         self._end_time = 0.0
         self.episode_info: dict[str, Any] = {}
@@ -121,7 +122,7 @@ class SumoSignalEnv(gym.Env):
         while state.sim_time < begin + self.warmup_seconds:
             self._apply(warmup.decide(state, self._prediction), state.sim_time)
             state = self._advance()
-        # Hand over at the first green second.
+        # Hand over at the first moment the agent is allowed to decide.
         while not self._schedule.should_query(state):
             self._apply(ControlDecision.keep(), state.sim_time)
             state = self._advance()

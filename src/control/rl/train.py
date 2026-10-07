@@ -28,7 +28,7 @@ import pandas as pd
 
 from src.config import AppConfig, load_config
 from src.control.rl.agent import RLController
-from src.control.rl.observation import observation_names
+from src.control.rl.observation import ObservationNormalizer, observation_names
 from src.logging_config import setup_logging
 from src.prediction.registry import load_model, next_version, resolve_model_path
 from src.simulation.history import prepare_day
@@ -41,13 +41,19 @@ def training_days(cfg: AppConfig, prediction_model: str | None) -> tuple[list[st
     return list(meta["data_window"]["train"]), meta["model_id"]
 
 
+def min_green_gate(cfg: AppConfig) -> float:
+    return cfg.signal.min_green if cfg.controllers.rl.query_after_min_green else 0.0
+
+
 def evaluate_policy(model: Any, cfg: AppConfig, use_prediction: bool, prediction_model: str | None,
-                    days: list[str], out_dir: Path, demand_seed: int = 2026, sumo_seed: int = 101) -> dict[str, float]:
+                    days: list[str], out_dir: Path, normalizer: ObservationNormalizer | None = None,
+                    demand_seed: int = 2026, sumo_seed: int = 101) -> dict[str, float]:
     """Run the policy on whole days; returns mean metrics over the days."""
     from src.simulation.history import day_seed
 
     controller = RLController(model, use_prediction=use_prediction, max_green=cfg.signal.max_green,
-                              decision_interval=cfg.controllers.rl.decision_interval, name="rl_eval")
+                              decision_interval=cfg.controllers.rl.decision_interval,
+                              min_green_gate=min_green_gate(cfg), normalizer=normalizer, name="rl_eval")
     rows = []
     for d in days:
         day = date.fromisoformat(d)
@@ -65,7 +71,7 @@ def main(argv: list[str] | None = None) -> None:
     from stable_baselines3 import PPO
     from stable_baselines3.common.callbacks import BaseCallback
     from stable_baselines3.common.monitor import Monitor
-    from stable_baselines3.common.vec_env import SubprocVecEnv
+    from stable_baselines3.common.vec_env import SubprocVecEnv, VecNormalize
 
     from src.control.rl.environment import SumoSignalEnv
 
@@ -102,8 +108,10 @@ def main(argv: list[str] | None = None) -> None:
             return Monitor(env, filename=str(work / f"monitor_{rank}"))
         return _init
 
-    vec_env = SubprocVecEnv([make_env(i) for i in range(n_envs)])
-    vec_env.seed(seed)
+    raw_env = SubprocVecEnv([make_env(i) for i in range(n_envs)])
+    raw_env.seed(seed)
+    # Observations and rewards differ a lot in scale over the day; running normalisation stabilises PPO.
+    vec_env = VecNormalize(raw_env, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=ppo_kwargs.get("gamma", 0.99))
     model = PPO("MlpPolicy", vec_env, seed=seed, device="cpu", verbose=0,
                 policy_kwargs={"net_arch": list(net_arch)}, **ppo_kwargs)
 
@@ -123,9 +131,12 @@ def main(argv: list[str] | None = None) -> None:
 
     def run_eval(step: int) -> None:
         t = time.perf_counter()
-        metrics = evaluate_policy(model, cfg, use_prediction, pred_model_id, list(rl.eval_days), work / "eval")
+        normalizer = ObservationNormalizer(vec_env.obs_rms.mean, vec_env.obs_rms.var, vec_env.clip_obs, vec_env.epsilon)
+        metrics = evaluate_policy(model, cfg, use_prediction, pred_model_id, list(rl.eval_days), work / "eval",
+                                  normalizer)
         ckpt = work / f"checkpoint_{step}.zip"
         model.save(ckpt)
+        (work / f"checkpoint_{step}.norm.json").write_text(json.dumps(normalizer.to_dict()), encoding="utf-8")
         evaluations.append({"timesteps": step, **metrics, "eval_seconds": round(time.perf_counter() - t, 1)})
         print(f"[eval] step={step} " + " ".join(f"{k}={v:.2f}" for k, v in metrics.items()), flush=True)
         if metrics["avg_waiting_time"] < best["avg_waiting_time"]:
@@ -146,6 +157,7 @@ def main(argv: list[str] | None = None) -> None:
     out = rl.models_dir / model_id
     out.mkdir(exist_ok=False)
     shutil.copy(best["path"], out / "model.zip")
+    shutil.copy(best["path"].with_suffix(".norm.json"), out / "obs_normalization.json")
     curves = []
     for f in sorted(work.glob("monitor_*.monitor.csv")):
         df = pd.read_csv(f, skiprows=1)
@@ -164,6 +176,8 @@ def main(argv: list[str] | None = None) -> None:
         "observation": observation_names(use_prediction),
         "actions": ["KEEP", "SWITCH"],
         "decision_interval": cfg.controllers.rl.decision_interval,
+        "min_green_gate": min_green_gate(cfg),
+        "normalization": "VecNormalize (observations and rewards); observation stats in obs_normalization.json",
         "reward_weights": dict(rl.reward),
         "episode_seconds": rl.episode_seconds,
         "warmup_seconds": rl.warmup_seconds,
