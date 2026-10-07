@@ -32,6 +32,33 @@ test("live dashboard runs a simulation and explains decisions", async ({ page })
   await expect(page.getByText(/Status: stopped/)).toBeVisible({ timeout: 30_000 });
 });
 
+test("network view shows every junction of the grid", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("status").filter({ hasText: /connected$/ })).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel("Network", { exact: true }).selectOption("grid");
+  await expect(page.getByLabel("Scenario", { exact: true }).or(page.getByLabel("Day", { exact: true }))).toBeVisible();
+  await expect(page.getByLabel("Controller", { exact: true }).locator("option[value=rl]")).toHaveText(/unavailable/);
+  await page.getByLabel("Traffic", { exact: true }).selectOption("day");
+  await page.getByLabel("Start at", { exact: true }).fill("07:15");
+  await page.getByLabel("Controller", { exact: true }).selectOption("predictive");
+  await page.getByLabel("Speed", { exact: true }).selectOption("60");
+  await page.getByRole("button", { name: "Start" }).click();
+
+  await expect(page.getByRole("heading", { name: /Live network/ })).toBeVisible({ timeout: 30_000 });
+  const diagram = page.getByLabel("Network diagram");
+  for (const j of ["A", "B", "C", "D"]) await expect(diagram.getByRole("button", { name: new RegExp(`^Junction ${j}`) })).toBeVisible();
+  await expect(page.getByLabel("Junctions")).toContainText(/GREEN|YELLOW|ALL RED/);
+  await diagram.getByRole("button", { name: /^Junction C/ }).click();
+  await expect(page.getByRole("heading", { name: "Junction C" })).toBeVisible();
+  await expect(page.getByLabel("Signal status")).toContainText("Predictive");
+  await expect(page.getByLabel("Traffic forecast")).toContainText("random_forest_grid", { timeout: 90_000 });
+  await expect(page.getByLabel("Queue per approach over time").getByRole("application")).toBeVisible({ timeout: 30_000 });
+  if (shots) await page.screenshot({ path: `${shots}/network.png`, fullPage: true });
+
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText(/Status: stopped/)).toBeVisible({ timeout: 30_000 });
+});
+
 test("history shows forecast vs actual with the data split", async ({ page }) => {
   await page.goto("/history");
   await expect(page.getByRole("heading", { name: "Historical traffic" })).toBeVisible();

@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, CONTROLLER_LABEL, RunStatus, SimulationOptions } from "@/lib/api";
+import { api, CONTROLLER_LABEL, NETWORK_LABEL, RunStatus, SimulationOptions } from "@/lib/api";
 
 const SPEEDS = [1, 5, 10, 30, 60, 0];
 
 export function RunControls({ status, onStatus }: { status: RunStatus | null; onStatus: (s: RunStatus) => void }) {
   const [options, setOptions] = useState<SimulationOptions | null>(null);
+  const [network, setNetwork] = useState("single");
   const [source, setSource] = useState<"scenario" | "day">("day");
   const [scenario, setScenario] = useState("morning_peak");
   const [day, setDay] = useState("");
@@ -18,16 +19,24 @@ export function RunControls({ status, onStatus }: { status: RunStatus | null; on
 
   useEffect(() => {
     api
-      .options()
+      .options(network)
       .then((o) => {
+        const live = o.status.status === "running" || o.status.status === "starting";
+        if (live && o.status.network && o.status.network !== network) {
+          setNetwork(o.status.network);   // show the running simulation's network (refetches its options)
+          return;
+        }
         setOptions(o);
         onStatus(o.status);
         const test = o.days.find((d) => d.split === "test") ?? o.days[o.days.length - 1];
-        if (test) setDay(test.date);
-        if (!o.days.length) setSource("scenario");
+        setDay(test ? test.date : "");
+        setSource(o.days.length ? "day" : "scenario");
+        setScenario((current) =>
+          o.scenarios.some((s) => s.name === current) ? current : o.scenarios.find((s) => s.name.endsWith("peak"))?.name ?? o.scenarios[0]?.name ?? "");
+        setController((current) => (o.controllers.find((c) => c.name === current)?.available ? current : "adaptive"));
       })
       .catch((e) => setError(`Cannot reach the API: ${e.message}. Start it with: uvicorn backend.app.main:app`));
-  }, [onStatus]);
+  }, [onStatus, network]);
 
   const running = status?.status === "running" || status?.status === "starting";
 
@@ -47,8 +56,8 @@ export function RunControls({ status, onStatus }: { status: RunStatus | null; on
     act(async () => {
       const body =
         source === "scenario"
-          ? { controller, scenario, speed, seed: 42 }
-          : { controller, day, start_time: startTime, speed, seed: 42 };
+          ? { controller, network, scenario, speed, seed: 42 }
+          : { controller, network, day, start_time: startTime, speed, seed: 42 };
       onStatus(await api.run(body));
     });
 
@@ -57,7 +66,15 @@ export function RunControls({ status, onStatus }: { status: RunStatus | null; on
 
   return (
     <section className="card p-4" aria-label="Simulation controls">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-7">
+        <div>
+          <label className={label} htmlFor="network">Network</label>
+          <select id="network" className={input} value={network} disabled={running}
+                  title={running ? "Stop the running simulation to change the network" : undefined}
+                  onChange={(e) => setNetwork(e.target.value)}>
+            {(options?.networks ?? ["single"]).map((n) => <option key={n} value={n}>{NETWORK_LABEL[n] ?? n}</option>)}
+          </select>
+        </div>
         <div>
           <label className={label} htmlFor="source">Traffic</label>
           <select id="source" className={input} value={source} onChange={(e) => setSource(e.target.value as "scenario" | "day")}>
@@ -139,6 +156,7 @@ export function RunControls({ status, onStatus }: { status: RunStatus | null; on
         {status ? (
           <>
             Status: <strong>{status.status}</strong>
+            {status.network && status.network !== "single" ? ` · ${NETWORK_LABEL[status.network] ?? status.network}` : ""}
             {status.source ? ` · ${status.source}` : ""}
             {status.controller ? ` · ${CONTROLLER_LABEL[status.controller] ?? status.controller}` : ""}
             {status.prediction_model ? ` · forecasts: ${status.prediction_model}` : ""}

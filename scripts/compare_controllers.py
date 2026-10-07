@@ -3,6 +3,7 @@
 Usage:
     python scripts/compare_controllers.py                   # all scenarios, seeds 1..3
     python scripts/compare_controllers.py --seeds 5 --scenarios normal morning_peak
+    python scripts/compare_controllers.py --network grid    # grid scenarios, non-RL controllers
 
 Writes:
     experiments/<controller>/<EXP-id>/...          per-run outputs
@@ -32,13 +33,23 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--seeds", type=int, default=3, help="number of seeds (1..N)")
     parser.add_argument("--scenarios", nargs="*", default=None)
-    parser.add_argument("--controllers", nargs="*", default=list(CONTROLLERS))
+    parser.add_argument("--controllers", nargs="*", default=None,
+                        help="default: all (on a network: all except the single-intersection RL policies)")
     parser.add_argument("--duration", type=float, default=None)
+    parser.add_argument("--network", default="single", help="single or a network in configs/networks/")
     args = parser.parse_args()
 
-    cfg = load_config()
+    cfg = load_config().with_network(args.network)
     setup_logging("WARNING")
-    scenarios = args.scenarios or list(load_scenarios()["scenarios"])
+    if args.network == "single":
+        default_scenarios = list(load_scenarios()["scenarios"])
+        args.controllers = args.controllers or list(CONTROLLERS)
+    else:
+        from src.simulation.network_demand import network_demand_config
+
+        default_scenarios = list(network_demand_config(cfg.net).get("scenarios", {}))
+        args.controllers = args.controllers or [c for c in CONTROLLERS if not c.startswith("rl")]
+    scenarios = args.scenarios or default_scenarios
     records = []
     total = len(scenarios) * len(args.controllers) * args.seeds
     i = 0
@@ -47,13 +58,14 @@ def main() -> None:
             for controller in args.controllers:
                 i += 1
                 result = run_experiment(controller, scenario, seed=seed, duration=args.duration, cfg=cfg)
-                print(f"[{i}/{total}] {scenario:<13} seed={seed} {controller:<9} "
+                print(f"[{i}/{total}] {scenario:<19} seed={seed} {controller:<17} "
                       f"wait={result.metrics['avg_waiting_time']:.2f}s queue={result.metrics['avg_queue_length']:.2f} "
                       f"-> {result.experiment_id}", flush=True)
                 records.append({"experiment_id": result.experiment_id, "controller": controller,
                                 "scenario": scenario, "seed": seed, "metrics": result.metrics})
 
-    out = cfg.paths.experiments_dir / "comparison" / f"{datetime.now():%Y%m%d-%H%M%S}"
+    suffix = "" if args.network == "single" else f"-{args.network}"
+    out = cfg.paths.experiments_dir / "comparison" / f"{datetime.now():%Y%m%d-%H%M%S}{suffix}"
     out.mkdir(parents=True, exist_ok=True)
     runs = results_frame(records)
     summary = summary_table(runs)
@@ -61,7 +73,8 @@ def main() -> None:
     summary.to_csv(out / "summary.csv", index=False)
 
     md = [f"# Controller comparison ({datetime.now():%Y-%m-%d})", "",
-          "SYNTHETIC / SIMULATED data (SUMO). Mean over seeds " + ", ".join(str(s) for s in range(1, args.seeds + 1)) + ".", "",
+          f"SYNTHETIC / SIMULATED data (SUMO), network {args.network}. Mean over seeds "
+          + ", ".join(str(s) for s in range(1, args.seeds + 1)) + ".", "",
           to_markdown(summary)]
     baselines = [b for b in ("fixed", "fixed_tuned") if b in args.controllers]
     candidates = [c for c in args.controllers if c not in ("fixed", "fixed_tuned")]

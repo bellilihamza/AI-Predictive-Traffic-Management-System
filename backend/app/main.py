@@ -20,7 +20,7 @@ from src.logging_config import setup_logging
 
 
 def create_app(cfg: AppConfig | None = None, database_url: str | None = None,
-               live: LiveSimulationService | None = None) -> FastAPI:
+               live: LiveSimulationService | None = None, network_urls: dict[str, str] | None = None) -> FastAPI:
     cfg = cfg or load_config()
     setup_logging(cfg.log_level)
 
@@ -36,7 +36,7 @@ def create_app(cfg: AppConfig | None = None, database_url: str | None = None,
     app.add_middleware(CORSMiddleware, allow_origins=list(cfg.dashboard.cors_origins),
                        allow_methods=["*"], allow_headers=["*"])
     app.state.cfg = cfg
-    app.state.data = DataService(cfg, database_url)
+    app.state.data = DataService(cfg, database_url, network_urls)
     app.state.live = live or LiveSimulationService(cfg)
     app.include_router(router)
     app.include_router(ws_router)

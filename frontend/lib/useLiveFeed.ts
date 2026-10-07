@@ -5,14 +5,23 @@ import { api, HistoryPoint, RunStatus, Snapshot, WS_URL } from "./api";
 
 const MAX_POINTS = 900;
 
+/** Chart point; on a network every key is prefixed with the junction id ("A.north_queue"), as in the API. */
 function toPoint(s: Snapshot): HistoryPoint {
   const p: HistoryPoint = { sim_time: s.sim_time, timestamp: s.timestamp, phase: s.signal.phase, total_queue: 0 };
+  const junctions = s.intersections && Object.keys(s.intersections).length > 1
+    ? Object.entries(s.intersections).map(([id, j]) => [`${id}.`, j.directions] as const)
+    : [["", s.directions] as const];
   let total = 0;
-  for (const [d, v] of Object.entries(s.directions)) {
-    p[`${d}_queue`] = v.queue_length;
-    p[`${d}_wait`] = v.waiting_time;
-    p[`${d}_vehicles`] = v.vehicle_count;
-    total += v.queue_length;
+  for (const [prefix, directions] of junctions) {
+    let junctionTotal = 0;
+    for (const [d, v] of Object.entries(directions)) {
+      p[`${prefix}${d}_queue`] = v.queue_length;
+      p[`${prefix}${d}_wait`] = v.waiting_time;
+      p[`${prefix}${d}_vehicles`] = v.vehicle_count;
+      junctionTotal += v.queue_length;
+    }
+    if (prefix) p[`${prefix}total_queue`] = junctionTotal;
+    total += junctionTotal;
   }
   p.total_queue = total;
   return p;

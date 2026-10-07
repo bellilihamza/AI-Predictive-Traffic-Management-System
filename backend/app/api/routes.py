@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
 from backend.app.schemas import Message, RunRequest, RunStatus, SpeedRequest
+from src.errors import ConfigurationError
 from src.simulation.scenario_runner import CONTROLLERS
 
 router = APIRouter(prefix="/api")
@@ -23,17 +24,29 @@ def _data(request: Request):
     return request.app.state.data
 
 
-def controller_availability(request: Request) -> list[dict[str, Any]]:
-    """Which controllers can run here (some need trained models or optional packages)."""
+def _network(request: Request, network: str) -> str:
+    """Validated network name (404 for an unknown one)."""
+    try:
+        _data(request).network_cfg(network)
+    except ConfigurationError as exc:
+        raise HTTPException(404, str(exc)) from None
+    return network
+
+
+def controller_availability(request: Request, network: str = "single") -> list[dict[str, Any]]:
+    """Which controllers can run on this network here (some need trained models or optional packages)."""
     cfg = request.app.state.cfg
     out = []
-    has_forecaster = any(cfg.prediction.models_dir.glob("*/model.joblib"))
+    has_forecaster = _data(request).forecaster_available(network)
     has_rl = importlib.util.find_spec("stable_baselines3") is not None
+    train_hint = "python -m src.prediction.train" + ("" if network == "single" else f" --network {network}")
     for name in CONTROLLERS:
         available, reason = True, ""
         if name in ("predictive", "rl_pred") and not has_forecaster:
-            available, reason = False, "needs a trained prediction model (python -m src.prediction.train)"
-        if name in ("rl", "rl_pred"):
+            available, reason = False, f"needs a trained prediction model ({train_hint})"
+        if name in ("rl", "rl_pred") and network != "single":
+            available, reason = False, "RL policies are trained for the single intersection only"
+        elif name in ("rl", "rl_pred"):
             prefix = "ppo_pred_v" if name == "rl_pred" else "ppo_v"
             if not has_rl:
                 available, reason = False, "needs pip install -r requirements-rl.txt"
@@ -49,14 +62,25 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@router.get("/networks")
+def networks(request: Request) -> dict[str, Any]:
+    return {"networks": _data(request).networks()}
+
+
+@router.get("/network")
+def network(request: Request, name: str = "single") -> dict[str, Any]:
+    """Topology of a network (junction and entry positions, internal links) for drawing it."""
+    return _data(request).network(_network(request, name))
+
+
 @router.get("/intersections")
-def intersections(request: Request) -> list[dict[str, Any]]:
-    return _data(request).intersections()
+def intersections(request: Request, network: str = "single") -> list[dict[str, Any]]:
+    return _data(request).intersections(_network(request, network))
 
 
 @router.get("/intersections/{intersection_id}")
-def intersection(intersection_id: str, request: Request) -> dict[str, Any]:
-    for i in _data(request).intersections():
+def intersection(intersection_id: str, request: Request, network: str = "single") -> dict[str, Any]:
+    for i in _data(request).intersections(_network(request, network)):
         if i["id"] == intersection_id:
             return i
     raise HTTPException(404, f"Unknown intersection {intersection_id}")
@@ -76,14 +100,16 @@ def traffic_recent(request: Request, seconds: int = Query(300, ge=1, le=3600)) -
 
 
 @router.get("/traffic/history")
-def traffic_history(request: Request, run: str | None = None) -> dict[str, Any]:
+def traffic_history(request: Request, run: str | None = None, network: str = "single",
+                    intersection: str | None = None) -> dict[str, Any]:
     data = _data(request)
+    network = _network(request, network)
     if run is None:
-        return {"days": data.history_days()}
+        return {"days": data.history_days(network)}
     try:
-        return data.history(run)
-    except KeyError:
-        raise HTTPException(404, f"No stored observations for run {run}") from None
+        return data.history(run, network, intersection)
+    except KeyError as exc:
+        raise HTTPException(404, f"No stored observations for run {run} ({exc.args[0]})") from None
 
 
 @router.get("/predictions")
@@ -107,10 +133,14 @@ def metrics(request: Request) -> dict[str, Any]:
 
 
 @router.get("/simulations")
-def simulations(request: Request) -> dict[str, Any]:
+def simulations(request: Request, network: str = "single") -> dict[str, Any]:
+    """Run status plus what can be started on ``network``: scenarios, stored days, controllers."""
     data = _data(request)
-    return {"status": RunStatus(**_status(request)).model_dump(), "scenarios": data.scenarios(),
-            "days": data.history_days(), "controllers": controller_availability(request)}
+    network = _network(request, network)
+    return {"status": RunStatus(**_status(request)).model_dump(), "network": network,
+            "networks": data.networks(), "intersections": data.network_cfg(network).net.ids,
+            "scenarios": data.scenarios(network), "days": data.history_days(network),
+            "controllers": controller_availability(request, network)}
 
 
 def _status(request: Request) -> dict[str, Any]:
@@ -120,7 +150,13 @@ def _status(request: Request) -> dict[str, Any]:
 
 @router.post("/simulations/run", response_model=RunStatus)
 def run_simulation(body: RunRequest, request: Request) -> dict[str, Any]:
-    names = {c["name"]: c for c in controller_availability(request)}
+    try:
+        _data(request).network_cfg(body.network)
+    except ConfigurationError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if body.scenario and body.scenario not in {s["name"] for s in _data(request).scenarios(body.network)}:
+        raise HTTPException(422, f"Unknown scenario {body.scenario} for network {body.network}")
+    names = {c["name"]: c for c in controller_availability(request, body.network)}
     if body.controller not in names:
         raise HTTPException(422, f"Unknown controller {body.controller}")
     if not names[body.controller]["available"]:
@@ -144,7 +180,7 @@ def set_speed(body: SpeedRequest, request: Request) -> Message:
 
 @router.post("/controllers/{controller}/activate", response_model=Message)
 def activate_controller(controller: str, request: Request) -> Message:
-    names = {c["name"]: c for c in controller_availability(request)}
+    names = {c["name"]: c for c in controller_availability(request, _live(request).status.get("network") or "single")}
     if controller not in names:
         raise HTTPException(404, f"Unknown controller {controller}")
     if not names[controller]["available"]:

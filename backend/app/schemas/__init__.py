@@ -10,8 +10,11 @@ from pydantic import BaseModel, Field, model_validator
 class RunRequest(BaseModel):
     """Start a live simulation: either a named scenario or a synthetic day."""
 
-    controller: str = Field("adaptive", description="fixed | fixed_tuned | adaptive | predictive | rl | rl_pred")
-    scenario: str | None = Field(None, description="named scenario from configs/scenarios.yaml")
+    controller: str = Field("adaptive", description="fixed | fixed_tuned | fixed_coordinated | adaptive | predictive "
+                                                    "| rl | rl_pred")
+    network: str = Field("single", description="single or a network in configs/networks/ (e.g. grid)")
+    scenario: str | None = Field(None, description="named scenario of the network (configs/scenarios.yaml for "
+                                                  "single, configs/networks/<name>.yaml otherwise)")
     day: str | None = Field(None, description="synthetic day (ISO date), 06:00-22:00")
     start_time: str | None = Field(None, description="for a day: clock time to start at, e.g. '07:00'")
     duration: float | None = Field(None, gt=0, description="for a scenario: demand period in seconds")
@@ -37,6 +40,7 @@ class RunStatus(BaseModel):
     source: str | None = None
     seed: int | None = None
     speed: float | None = None
+    network: str | None = None
     sim_time: float | None = None
     timestamp: str | None = None
     error: str | None = None

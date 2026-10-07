@@ -32,12 +32,13 @@ function windowLabel(data: HistoryPoint[]): string {
   return span < 120 ? `Last ${Math.round(span)} simulated seconds` : `Last ${Math.round(span / 60)} simulated minutes`;
 }
 
-/** Halted vehicles per approach over the last minutes of the live run (one axis, 4 series). */
-export function LiveQueueChart({ data }: { data: HistoryPoint[] }) {
+/** Halted vehicles per approach over the last minutes of the live run (one axis, 4 series).
+ *  On a network, ``prefix`` selects the junction ("A."). */
+export function LiveQueueChart({ data, prefix = "", title }: { data: HistoryPoint[]; prefix?: string; title?: string }) {
   const c = useThemeColors();
   return (
     <figure className="card p-4" aria-label="Queue per approach over time">
-      <figcaption className="text-sm font-semibold">Halted vehicles per approach</figcaption>
+      <figcaption className="text-sm font-semibold">{title ?? "Halted vehicles per approach"}</figcaption>
       <p className="text-xs text-muted">{windowLabel(data)}</p>
       <div className="mt-2 h-56">
         {data.length < 2 ? (
@@ -51,7 +52,7 @@ export function LiveQueueChart({ data }: { data: HistoryPoint[] }) {
               <Tooltip labelFormatter={(t) => clock(String(t))} {...tooltipProps(c)} />
               <Legend wrapperStyle={{ fontSize: 12, color: c["--text-secondary"] }} iconType="plainline" itemSorter={null} />
               {DIRECTIONS.map((d, i) => (
-                <Line key={d} type="linear" dataKey={`${d}_queue`} name={d} stroke={c[SERIES[i]]} strokeWidth={2}
+                <Line key={d} type="linear" dataKey={`${prefix}${d}_queue`} name={d} stroke={c[SERIES[i]]} strokeWidth={2}
                       dot={false} activeDot={{ r: 4, stroke: c["--surface"], strokeWidth: 2 }} isAnimationActive={false} />
               ))}
             </LineChart>

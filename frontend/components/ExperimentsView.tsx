@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api, CONTROLLER_LABEL, Experiments } from "@/lib/api";
+import { api, CONTROLLER_LABEL, Experiments, NETWORK_LABEL } from "@/lib/api";
 import { ControllerBars } from "./Charts";
 
 const COLUMNS: [string, string, string][] = [
@@ -56,10 +56,20 @@ export function ExperimentsView() {
             <label htmlFor="eval" className="mb-1 block text-xs text-muted">Evaluation</label>
             <select id="eval" className="rounded-md border border-line bg-surface px-2 py-1.5 text-sm" value={selected}
                     onChange={(e) => setSelected(e.target.value)}>
-              {data.day_evaluations.map((e) => <option key={e.id} value={e.id}>{e.id} ({e.split}, {e.days.length} days)</option>)}
+              {data.day_evaluations.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.id} ({NETWORK_LABEL[e.network ?? "single"] ?? e.network}, {e.split}, {e.days.length} days)
+                </option>
+              ))}
             </select>
           </div>
-          {evaluation && <p className="text-sm text-ink-2">Days {evaluation.days[0]} … {evaluation.days[evaluation.days.length - 1]}</p>}
+          {evaluation && (
+            <p className="text-sm text-ink-2">
+              {NETWORK_LABEL[evaluation.network ?? "single"] ?? evaluation.network} · days {evaluation.days[0]} …{" "}
+              {evaluation.days[evaluation.days.length - 1]}
+              {evaluation.network && evaluation.network !== "single" ? " · queues summed over all junctions" : ""}
+            </p>
+          )}
         </section>
       )}
       {bars.length > 0 && <ControllerBars data={bars} metric="avg wait" label="Average waiting time per vehicle (s, lower is better)" unit="s" />}

@@ -176,10 +176,17 @@ export function DecisionFeed({ snap }: { snap: Snapshot | null }) {
 
 export function MetricTiles({ snap }: { snap: Snapshot | null }) {
   const m = snap?.metrics ?? {};
+  const junctions = snap?.intersections ? Object.values(snap.intersections) : [];
+  const network = junctions.length > 1;
+  const haltedNow = network
+    ? junctions.reduce((s, j) => s + DIRECTIONS.reduce((t, d) => t + j.directions[d].queue_length, 0), 0)
+    : snap ? DIRECTIONS.reduce((s, d) => s + snap.directions[d].queue_length, 0) : null;
   const tiles: [string, string][] = [
-    ["Avg halted vehicles", m.avg_queue_length != null ? m.avg_queue_length.toFixed(1) : "–"],
-    ["Longest queue so far", m.max_queue_length != null ? `${m.max_queue_length}` : "–"],
-    ["Halted now", snap ? `${DIRECTIONS.reduce((s, d) => s + snap.directions[d].queue_length, 0)}` : "–"],
+    [network ? "Avg halted vehicles (network)" : "Avg halted vehicles",
+     m.avg_queue_length != null ? m.avg_queue_length.toFixed(1) : "–"],
+    [network ? "Longest queue so far (any approach)" : "Longest queue so far",
+     m.max_queue_length != null ? `${m.max_queue_length}` : "–"],
+    [network ? "Halted now (network)" : "Halted now", haltedNow != null ? `${haltedNow}` : "–"],
   ];
   return (
     <section className="grid grid-cols-3 gap-3" aria-label="Running metrics">

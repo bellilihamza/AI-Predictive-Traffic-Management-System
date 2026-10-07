@@ -3,6 +3,10 @@
 All SUMO calls happen in that thread (libsumo is single-threaded per process);
 the API only reads snapshots and posts requests (stop, speed, controller swap)
 that the thread applies between steps.
+
+A run uses one network (the single intersection or e.g. the 2x2 grid). The
+snapshot's top-level intersection fields describe the first junction (as on
+the single intersection); ``intersections`` holds every junction.
 """
 
 from __future__ import annotations
@@ -18,8 +22,8 @@ from typing import Any, Callable
 from src.config import AppConfig
 from src.control.explain import explain_action, explain_decision
 from src.control.fixed import FixedTimeController
-from src.simulation.history import GENERATED_DIR, prepare_day
-from src.simulation.scenario_runner import build_controller, load_predictor, new_experiment_id, scenario_spec
+from src.simulation.history import GENERATED_DIR, prepare_any_day
+from src.simulation.scenario_runner import build_controllers, load_predictor, new_experiment_id, scenario_spec
 from src.simulation.session import SimulationSession, StepRecord
 from src.traffic.alerts import congestion_alerts
 from src.traffic.prediction import TrafficPrediction
@@ -41,12 +45,20 @@ def prediction_to_dict(p: TrafficPrediction | None) -> dict[str, Any] | None:
     }
 
 
+def default_predictors(cfg: AppConfig) -> Any:
+    """One online forecaster (single intersection) or one per junction (network)."""
+    if len(cfg.net.ids) > 1:
+        return {i: load_predictor(cfg, None, i) for i in cfg.net.ids}
+    return load_predictor(cfg)
+
+
 class LiveSimulationService:
-    def __init__(self, cfg: AppConfig, controller_factory: Callable[..., Any] = build_controller,
+    def __init__(self, cfg: AppConfig, controller_factory: Callable[..., Any] = build_controllers,
                  predictor_factory: Callable[[AppConfig], Any] | None = None) -> None:
         self.cfg = cfg
-        self._controller_factory = controller_factory
-        self._predictor_factory = predictor_factory or (lambda c: load_predictor(c))
+        self.run_cfg = cfg   # cfg of the current run's network
+        self._controller_factory = controller_factory   # (name, cfg, spec) -> controller(s)
+        self._predictor_factory = predictor_factory or default_predictors
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -64,6 +76,8 @@ class LiveSimulationService:
     # ------------------------------------------------------------- commands
     def start(self, request: Any) -> dict[str, Any]:
         self.stop()
+        network = getattr(request, "network", "single") or "single"
+        self.run_cfg = self.cfg.with_network(network)
         self.speed = float(request.speed)
         self.history.clear()
         self.recent_actions.clear()
@@ -74,7 +88,7 @@ class LiveSimulationService:
         run_id = new_experiment_id().replace("EXP", "LIVE")
         source = request.scenario or f"day {request.day}" + (f" from {request.start_time}" if request.start_time else "")
         self.status = {"status": "starting", "run_id": run_id, "controller": request.controller,
-                       "source": source, "seed": request.seed, "speed": self.speed}
+                       "source": source, "seed": request.seed, "speed": self.speed, "network": network}
         self._thread = threading.Thread(target=self._run, args=(request, run_id), name="live-sim", daemon=True)
         self._thread.start()
         return dict(self.status)
@@ -133,10 +147,11 @@ class LiveSimulationService:
 
     # ---------------------------------------------------------------- thread
     def _build_spec(self, request: Any):
+        cfg = self.run_cfg
         if request.scenario:
-            return scenario_spec(request.scenario, request.duration), 0.0
+            return scenario_spec(request.scenario, request.duration, cfg), 0.0
         day = date.fromisoformat(request.day)
-        _, spec = prepare_day(day, 2026, self.cfg, out_dir=GENERATED_DIR / "live" / request.day)
+        _, spec = prepare_any_day(day, 2026, cfg, out_dir=GENERATED_DIR / "live" / cfg.net.name / request.day)
         begin = 0.0
         if request.start_time:
             hh, mm = (int(x) for x in request.start_time.split(":"))
@@ -147,21 +162,24 @@ class LiveSimulationService:
 
     def _run(self, request: Any, run_id: str) -> None:
         session = None
+        cfg = self.run_cfg
         try:
             spec, begin = self._build_spec(request)
             self._spec = spec
-            controller = self._controller_factory(request.controller, self.cfg, spec.demand_schedule)
+            controller = self._controller_factory(request.controller, cfg, spec)
             try:
-                predictor = self._predictor_factory(self.cfg)
+                predictor = self._predictor_factory(cfg)
             except FileNotFoundError:
                 predictor = None   # dashboard still works without a trained forecaster
-            if getattr(controller, "needs_prediction", False) and predictor is None:
+            controllers = controller.values() if isinstance(controller, dict) else [controller]
+            if any(getattr(c, "needs_prediction", False) for c in controllers) and predictor is None:
                 raise RuntimeError(f"{request.controller} needs a trained prediction model")
-            session = SimulationSession(spec, controller, request.controller, self.cfg, seed=request.seed,
+            session = SimulationSession(spec, controller, request.controller, cfg, seed=request.seed,
                                         predictor=predictor, gui=request.gui, begin=begin,
                                         drain_limit=600.0)
             session.start()
-            self.status.update(status="running", prediction_model=getattr(predictor, "model_version", None))
+            first_predictor = next(iter(predictor.values())) if isinstance(predictor, dict) else predictor
+            self.status.update(status="running", prediction_model=getattr(first_predictor, "model_version", None))
             last_publish = 0.0
             wall_start, sim_start = time.perf_counter(), session.sim_time
             while not self._stop.is_set():
@@ -170,7 +188,7 @@ class LiveSimulationService:
                     wall_start, sim_start = time.perf_counter(), session.sim_time
                 if self._pending_controller:
                     name, self._pending_controller = self._pending_controller, None
-                    session.set_controller(self._controller_factory(name, self.cfg, spec.demand_schedule), name)
+                    session.set_controller(self._controller_factory(name, cfg, spec), name)
                     self.status["controller"] = name
                     wall_start, sim_start = time.perf_counter(), session.sim_time
                 n_actions = len(session.actions)
@@ -179,7 +197,7 @@ class LiveSimulationService:
                     self.recent_actions.appendleft({**action, "explanation": explain_action(action).to_dict()})
                 snapshot = self._snapshot(session, rec, run_id)
                 self.latest = snapshot
-                self.history.append(self._history_point(rec))
+                self.history.append(self._history_point(rec, len(session.nodes) > 1))
                 self.status.update(sim_time=rec.state.sim_time, timestamp=rec.state.timestamp)
                 now = time.perf_counter()
                 if now - last_publish >= 1.0 / self.cfg.dashboard.max_messages_per_second or rec.done:
@@ -203,52 +221,72 @@ class LiveSimulationService:
             self._publish({"type": "status", "status": dict(self.status)})
 
     # ------------------------------------------------------------- payloads
-    def _snapshot(self, session: SimulationSession, rec: StepRecord, run_id: str) -> dict[str, Any]:
-        inter = rec.state.intersection()
+    def _junction(self, node: Any, rec: StepRecord) -> dict[str, Any]:
+        """Live state of one junction: approaches, signal, last decision, forecast and alerts."""
+        cfg = self.run_cfg
+        inter = rec.state.intersection(node.id)
         phase = inter.signal_phase
         signal: dict[str, Any] = {
             "phase": phase.value, "time_in_phase": round(inter.time_in_phase, 1),
-            "min_green": self.cfg.signal.min_green, "max_green": self.cfg.signal.max_green,
-            "yellow": self.cfg.signal.yellow, "all_red": self.cfg.signal.all_red,
+            "min_green": cfg.signal.min_green, "max_green": cfg.signal.max_green,
+            "yellow": cfg.signal.yellow, "all_red": cfg.signal.all_red,
             "time_remaining": None,
         }
-        controller = session.controller
-        if phase.is_green and isinstance(controller, FixedTimeController):
-            target = controller.plan_at(rec.state.sim_time)[phase.group]
+        if phase.is_green and isinstance(node.controller, FixedTimeController):
+            target = node.controller.plan_at(rec.state.sim_time)[phase.group]
             signal["time_remaining"] = round(max(0.0, target - inter.time_in_phase), 1)
         elif phase.is_yellow:
-            signal["time_remaining"] = round(max(0.0, self.cfg.signal.yellow - inter.time_in_phase), 1)
-        prediction = rec.prediction if isinstance(rec.prediction, TrafficPrediction) else None
+            signal["time_remaining"] = round(max(0.0, cfg.signal.yellow - inter.time_in_phase), 1)
+        prediction = rec.predictions.get(node.id, rec.prediction if len(rec.predictions) <= 1 else None)
+        prediction = prediction if isinstance(prediction, TrafficPrediction) else None
+        decision = rec.decisions.get(node.id, rec.decision)
+        return {
+            "intersection_id": inter.intersection_id,
+            "controller": node.controller_name,
+            "directions": {d.value: inter[d].to_dict() for d in Direction},
+            "signal": signal,
+            "decision": explain_decision(decision.reason, phase.value).to_dict(),
+            "prediction": prediction_to_dict(prediction),
+            "alerts": [a.to_dict() for a in congestion_alerts(prediction, cfg.dashboard.alerts)],
+        }
+
+    def _snapshot(self, session: SimulationSession, rec: StepRecord, run_id: str) -> dict[str, Any]:
+        junctions = {node_id: self._junction(node, rec) for node_id, node in session.nodes.items()}
+        first = next(iter(junctions.values()))
         if rec.state.sim_time % 30 == 0 or rec.done:   # O(n) over the run, so not every second
-            self._summary = session.collector.summary()
+            self._summary = session.queue_summary()
         return {
             "type": "snapshot",
             "run_id": run_id,
+            "network": self.run_cfg.net.name,
             "controller": session.controller_name,
             "sim_time": rec.state.sim_time,
             "timestamp": rec.state.timestamp,
             "done": rec.done,
-            "intersection_id": inter.intersection_id,
-            "directions": {d.value: inter[d].to_dict() for d in Direction},
-            "signal": signal,
-            "decision": explain_decision(rec.decision.reason, phase.value).to_dict(),
-            "recent_actions": list(self.recent_actions)[:8],
-            "prediction": prediction_to_dict(prediction),
-            "alerts": [a.to_dict() for a in congestion_alerts(prediction, self.cfg.dashboard.alerts)],
+            **{k: v for k, v in first.items() if k != "controller"},
+            "intersections": junctions,
+            "recent_actions": list(self.recent_actions)[:8 * len(junctions)],
             "metrics": self._summary,
             "data_label": "synthetic/simulated",
         }
 
     @staticmethod
-    def _history_point(rec: StepRecord) -> dict[str, Any]:
-        inter = rec.state.intersection()
+    def _history_point(rec: StepRecord, network: bool = False) -> dict[str, Any]:
+        """Per-second chart point; on a network every key is prefixed with the junction id ("A.north_queue")."""
         point: dict[str, Any] = {"sim_time": rec.state.sim_time, "timestamp": rec.state.timestamp,
-                                 "phase": inter.signal_phase.value}
-        for d in Direction:
-            point[f"{d.value}_queue"] = inter[d].queue_length
-            point[f"{d.value}_wait"] = round(inter[d].waiting_time, 1)
-            point[f"{d.value}_vehicles"] = inter[d].vehicle_count
-        point["total_queue"] = sum(inter[d].queue_length for d in Direction)
+                                 "phase": rec.state.intersection(next(iter(rec.state.intersections))).signal_phase.value}
+        total = 0
+        for inter_id, inter in rec.state.intersections.items():
+            prefix = f"{inter_id}." if network else ""
+            for d in Direction:
+                point[f"{prefix}{d.value}_queue"] = inter[d].queue_length
+                point[f"{prefix}{d.value}_wait"] = round(inter[d].waiting_time, 1)
+                point[f"{prefix}{d.value}_vehicles"] = inter[d].vehicle_count
+            queue = sum(inter[d].queue_length for d in Direction)
+            if network:
+                point[f"{prefix}total_queue"] = queue
+            total += queue
+        point["total_queue"] = total
         return point
 
 

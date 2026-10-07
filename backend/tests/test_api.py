@@ -37,8 +37,9 @@ def db_url(tmp_path):
 
 
 @pytest.fixture
-def client(db_url):
-    app = create_app(load_config(env={}), database_url=db_url)
+def client(db_url, tmp_path):
+    app = create_app(load_config(env={}), database_url=db_url,
+                     network_urls={"grid": f"sqlite:///{tmp_path / 'grid.db'}"})
     with TestClient(app) as c:
         yield c
 
@@ -55,6 +56,31 @@ def test_static_endpoints(client):
     assert {c["name"] for c in sims["controllers"]} >= {"fixed", "fixed_tuned", "adaptive", "predictive"}
     assert all("available" in c and "reason" in c for c in sims["controllers"])
     assert client.get("/api/traffic/current").status_code == 404   # nothing running yet
+
+
+def test_network_endpoints(client):
+    assert {"single", "grid"} <= set(client.get("/api/networks").json()["networks"])
+    grid = client.get("/api/network", params={"name": "grid"}).json()
+    assert [j["id"] for j in grid["junctions"]] == ["A", "B", "C", "D"]
+    pos = {j["id"]: (j["x"], j["y"]) for j in grid["junctions"]}
+    assert pos["A"][1] > pos["C"][1] and pos["B"][0] > pos["A"][0]   # A is north of C, B east of A
+    assert {"from": "A", "to": "C", "direction": "north"} in grid["links"] and len(grid["links"]) == 8
+    assert len(grid["entries"]) == 8
+    assert client.get("/api/network", params={"name": "nope"}).status_code == 404
+    assert len(client.get("/api/network").json()["junctions"]) == 1
+
+    sims = client.get("/api/simulations", params={"network": "grid"}).json()
+    assert sims["network"] == "grid" and sims["intersections"] == ["A", "B", "C", "D"]
+    assert {s["name"] for s in sims["scenarios"]} >= {"grid_normal", "grid_peak", "grid_corridor_surge"}
+    assert sims["days"] == []   # empty test database for the grid
+    ctl = {c["name"]: c for c in sims["controllers"]}
+    assert ctl["fixed_coordinated"]["available"] and ctl["adaptive"]["available"]
+    assert not ctl["rl"]["available"] and "single intersection" in ctl["rl"]["reason"]
+    assert [i["id"] for i in client.get("/api/intersections", params={"network": "grid"}).json()] == ["A", "B", "C", "D"]
+    assert client.post("/api/simulations/run",
+                       json={"controller": "adaptive", "network": "grid", "scenario": "normal"}).status_code == 422
+    assert client.post("/api/simulations/run",
+                       json={"controller": "adaptive", "network": "nope", "scenario": "normal"}).status_code == 422
 
 
 def test_history_endpoints(client):
@@ -124,6 +150,27 @@ def test_live_run_stream_swap_and_stop(client):
     assert all(a["explanation"]["headline"] for a in actions)
     # recent_actions keeps the last 50 changes; at full speed these are all after the swap.
     assert "adaptive" in {a["controller_type"] for a in actions}
+
+
+@pytest.mark.sumo
+def test_live_grid_run_reports_every_junction(client):
+    r = client.post("/api/simulations/run", json={"controller": "fixed_coordinated", "network": "grid",
+                                                   "scenario": "grid_peak", "duration": 300, "speed": 0})
+    assert r.status_code == 200 and r.json()["network"] == "grid"
+    assert _wait_for(lambda: client.get("/api/traffic/current").status_code == 200)
+    assert _wait_for(lambda: client.get("/api/traffic/current").json()["sim_time"] >= 60)
+    snap = client.get("/api/traffic/current").json()
+    assert snap["network"] == "grid" and set(snap["intersections"]) == {"A", "B", "C", "D"}
+    assert snap["intersection_id"] == "A" and snap["directions"] == snap["intersections"]["A"]["directions"]
+    for junction in snap["intersections"].values():
+        assert junction["decision"]["headline"] and junction["controller"] == "fixed_coordinated"
+    assert "avg_queue_D" in snap["metrics"]
+    point = client.get("/api/traffic/recent", params={"seconds": 5}).json()[-1]
+    assert "C.north_queue" in point and "D.total_queue" in point
+    client.post("/api/simulations/stop")
+    actions = sorted(client.app.state.live.recent_actions, key=lambda a: a["sim_time"])
+    for j in "ABCD":
+        validate_sequence([SignalPhase(a["phase"]) for a in actions if a["intersection_id"] == j])
 
 
 @pytest.mark.sumo
