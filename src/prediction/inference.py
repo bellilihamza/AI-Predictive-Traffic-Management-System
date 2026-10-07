@@ -41,6 +41,10 @@ class TrafficPredictor:
                       intersection_id: str | None = None) -> "TrafficPredictor":
         path = resolve_model_path(models_dir, model_id)
         model, meta = load_model(path)
+        estimator = getattr(model, "estimator", None)
+        if estimator is not None and "n_jobs" in estimator.get_params():
+            # A handful of rows per minute: threading only adds overhead, and runs are parallel processes.
+            estimator.set_params(n_jobs=1)
         fallback_path = path / "fallback.joblib"
         fallback = joblib.load(fallback_path) if fallback_path.is_file() else None
         return cls(model, meta["model_id"], meta["horizons"], meta["history_minutes"], fallback, intersection_id)

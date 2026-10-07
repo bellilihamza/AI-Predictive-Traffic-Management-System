@@ -97,3 +97,32 @@ def test_history_day_is_simulated_and_stored(tmp_path):
     assert len(obs) == 40 and obs.arrivals.sum() > 0
     assert len(repo.events()) == 1
     assert repo.runs().controller.tolist() == ["fixed_tuned"]
+
+
+def test_predictive_closed_loop_with_tiny_model(tmp_path):
+    """Predictor + PredictiveController inside the SUMO loop, with a model trained on synthetic minutes."""
+    from src.config import load_config
+    from src.prediction.features import FEATURE_COLUMNS, build_features, complete_rows, target_columns
+    from src.prediction.inference import TrafficPredictor
+    from src.prediction.models.baseline import HistoricalAverageModel, make_models
+    from tests.unit.test_prediction import synthetic_obs
+
+    cfg = load_config(env={})
+    targets = target_columns(cfg.prediction.horizons)
+    data = complete_rows(build_features(synthetic_obs(days=3), cfg.prediction.horizons), FEATURE_COLUMNS + targets)
+    model = make_models()[2].fit(data[FEATURE_COLUMNS], data[targets])
+    fallback = HistoricalAverageModel().fit(data[FEATURE_COLUMNS], data[targets])
+    predictor = TrafficPredictor(model, "ridge_test", cfg.prediction.horizons, 15, fallback, cfg.intersection.id)
+
+    result = run_experiment("predictive", "morning_peak", seed=2, duration=1500, drain_limit=600,
+                            output_root=tmp_path, experiment_id="EXP-PRED", predictor=predictor, cfg=cfg)
+    assert result.run_config["prediction_model"] == "ridge_test"
+    # One forecast per completed minute (demand period and drain), 4 approaches x 2 horizons each.
+    minutes = int(result.metrics["simulated_seconds"] // 60)
+    assert len(result.predictions) == minutes * 4 * len(cfg.prediction.horizons)
+    with (result.output_dir / "signal_actions.csv").open() as f:
+        rows = list(csv.DictReader(f))
+    validate_sequence([SignalPhase.NS_GREEN] + [SignalPhase(r["phase"]) for r in rows])
+    reasons = [json.loads(r["reason"]) for r in rows if r["reason"] not in ("", "{}")]
+    assert any(r.get("served_prediction_warmup") is True for r in reasons)    # first 15 minutes
+    assert any(r.get("served_prediction_warmup") is False for r in reasons)   # model forecasts afterwards

@@ -93,10 +93,19 @@ class AdaptiveControllerConfig:
 
 
 @dataclass(frozen=True)
+class PredictiveControllerConfig:
+    prediction_weight: float = 0.5   # pressure added per predicted arrival/minute of a phase group
+    horizon_min: int = 5             # which forecast horizon to use
+    use_warmup: bool = True          # also use historical-average forecasts during warm-up
+    model: str | None = None         # model id under models/prediction; None = most recent
+
+
+@dataclass(frozen=True)
 class ControllersConfig:
     fixed: FixedControllerConfig = field(default_factory=FixedControllerConfig)
     fixed_tuned: FixedTunedControllerConfig = field(default_factory=FixedTunedControllerConfig)
     adaptive: AdaptiveControllerConfig = field(default_factory=AdaptiveControllerConfig)
+    predictive: PredictiveControllerConfig = field(default_factory=PredictiveControllerConfig)
 
 
 @dataclass(frozen=True)
@@ -181,6 +190,7 @@ def load_config(path: str | Path | None = None, env: Mapping[str, str] | None = 
                 fixed=FixedControllerConfig(**(controllers_raw.get("fixed") or {})),
                 fixed_tuned=FixedTunedControllerConfig(**(controllers_raw.get("fixed_tuned") or {})),
                 adaptive=AdaptiveControllerConfig(**(controllers_raw.get("adaptive") or {})),
+                predictive=PredictiveControllerConfig(**(controllers_raw.get("predictive") or {})),
             ),
             prediction=_prediction_config(raw.get("prediction") or {}),
             log_level=(raw.get("logging") or {}).get("level", "INFO"),

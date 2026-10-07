@@ -22,6 +22,7 @@ class TripRecord:
     waiting_count: int     # number of stops
     time_loss: float       # s lost compared to free flow
     arrival: float = 0.0   # simulation time the vehicle finished its route
+    depart: float = 0.0    # simulation time the vehicle entered the network
     vaporized: str = ""    # non-empty if the vehicle was removed instead of arriving
     co2_mg: float | None = None
     fuel_mg: float | None = None
@@ -47,6 +48,7 @@ def parse_tripinfo(path: str | Path) -> list[TripRecord]:
                 waiting_count=int(elem.get("waitingCount", 0)),
                 time_loss=float(elem.get("timeLoss", 0)),
                 arrival=float(elem.get("arrival", 0)),
+                depart=float(elem.get("depart", 0)),
                 vaporized=elem.get("vaporized", ""),
                 co2_mg=float(emissions.get("CO2_abs")) if emissions is not None and emissions.get("CO2_abs") else None,
                 fuel_mg=float(emissions.get("fuel_abs")) if emissions is not None and emissions.get("fuel_abs") else None,
@@ -113,3 +115,23 @@ def trip_metrics(trips: list[TripRecord], approaches: Mapping[str, str], duratio
     for d, w in per_dir_wait.items():
         out[f"avg_wait_{d}"] = w
     return out
+
+
+def window_metrics(trips: list[TripRecord], minute_rows: list[dict], start_s: float, end_s: float
+                   ) -> dict[str, float]:
+    """Metrics for trips that departed in [start_s, end_s) and minutes inside that window.
+
+    ``minute_rows`` carry a ``sim_minute`` key (minutes since simulation start)
+    so queues can be restricted to the same window.
+    """
+    sel = [t for t in trips if not t.vaporized and start_s <= t.depart < end_s]
+    rows = [r for r in minute_rows if start_s <= r["sim_minute"] * 60 < end_s]
+    return {
+        "trips": len(sel),
+        "avg_waiting_time": _mean([t.waiting_time for t in sel]),
+        "avg_travel_time": _mean([t.duration for t in sel]),
+        "avg_stops": _mean([float(t.waiting_count) for t in sel]),
+        "max_queue": max((r["max_queue"] for r in rows), default=0),
+        # Mean halted vehicles at the whole intersection (rows are per approach).
+        "avg_queue": sum(r["queue_length"] for r in rows) / len({r["sim_minute"] for r in rows}) if rows else 0.0,
+    }

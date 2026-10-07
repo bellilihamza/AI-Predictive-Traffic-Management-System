@@ -25,6 +25,7 @@ from src.config import PROJECT_ROOT, AppConfig, load_config, load_scenarios
 from src.control.adaptive import AdaptiveController
 from src.control.base import TrafficController
 from src.control.fixed import FixedTimeController
+from src.control.predictive import PredictiveController
 from src.control.safety import SafetyLayer
 from src.control.webster import average_window_demand, critical_lane_flows, webster_plan
 from src.errors import ConfigurationError
@@ -38,7 +39,7 @@ from src.traffic.state import PhaseGroup, TrafficState
 
 logger = logging.getLogger(__name__)
 
-CONTROLLERS = ("fixed", "fixed_tuned", "adaptive")
+CONTROLLERS = ("fixed", "fixed_tuned", "adaptive", "predictive")
 
 DemandSchedule = Sequence[tuple[float, Mapping[str, float]]]
 
@@ -84,7 +85,17 @@ def build_controller(name: str, cfg: AppConfig, demand_schedule: DemandSchedule 
         return FixedTimeController(cfg.controllers.fixed, cfg.signal, schedule=schedule, name="fixed_tuned")
     if name == "adaptive":
         return AdaptiveController(cfg.controllers.adaptive, cfg.signal)
+    if name == "predictive":
+        return PredictiveController(cfg.controllers.adaptive, cfg.controllers.predictive, cfg.signal)
     raise ConfigurationError(f"Unknown controller {name!r}; choose from {CONTROLLERS}")
+
+
+def load_predictor(cfg: AppConfig, model_id: str | None = None) -> Predictor:
+    """Online predictor for the configured (or given) trained model."""
+    from src.prediction.inference import TrafficPredictor  # optional dependency: scikit-learn
+
+    return TrafficPredictor.from_registry(cfg.prediction.models_dir, model_id or cfg.controllers.predictive.model,
+                                          cfg.intersection.id)
 
 
 def new_experiment_id() -> str:
@@ -159,6 +170,8 @@ def run_simulation(
     cfg = cfg or load_config()
     duration = spec.duration
     controller = controller or build_controller(controller_name, cfg, spec.demand_schedule)
+    if isinstance(controller, PredictiveController) and predictor is None:
+        predictor = load_predictor(cfg)
     experiment_id = experiment_id or new_experiment_id()
     out_dir = (output_root or cfg.paths.experiments_dir) / controller_name / experiment_id
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -311,13 +324,15 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--gui", action="store_true", help="open sumo-gui")
     parser.add_argument("--gui-delay", type=int, default=100, help="sumo-gui delay per step in ms")
     parser.add_argument("--config", default=None, help="alternative YAML config")
+    parser.add_argument("--model", default=None, help="prediction model id for --controller predictive")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
     setup_logging(cfg.log_level)
+    predictor = load_predictor(cfg, args.model) if args.controller == "predictive" else None
     result = run_experiment(args.controller, args.scenario, seed=args.seed, duration=args.duration,
                             drain_limit=args.drain_limit, gui=args.gui,
-                            gui_delay_ms=args.gui_delay, cfg=cfg)
+                            gui_delay_ms=args.gui_delay, cfg=cfg, predictor=predictor)
     print(json.dumps({"experiment_id": result.experiment_id,
                       "output_dir": str(result.output_dir), "metrics": result.metrics}, indent=2))
 

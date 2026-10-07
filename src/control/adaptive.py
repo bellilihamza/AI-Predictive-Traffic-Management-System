@@ -35,6 +35,10 @@ class AdaptiveController(TrafficController):
             )
         return total
 
+    def anticipation(self, group: PhaseGroup, prediction: Any | None) -> tuple[float, dict[str, Any]]:
+        """Extra pressure from forecasts. The reactive controller ignores predictions."""
+        return 0.0, {}
+
     def decide(self, state: TrafficState, prediction: Any | None = None) -> ControlDecision:
         inter = state.intersection()
         phase = inter.signal_phase
@@ -42,8 +46,10 @@ class AdaptiveController(TrafficController):
             return ControlDecision.keep(rule="transition_in_progress")
 
         served, waiting = phase.group, phase.group.other
-        p_served = self.pressure(inter, served)
-        p_waiting = self.pressure(inter, waiting)
+        a_served, served_info = self.anticipation(served, prediction)
+        a_waiting, waiting_info = self.anticipation(waiting, prediction)
+        p_served = self.pressure(inter, served) + a_served
+        p_waiting = self.pressure(inter, waiting) + a_waiting
         waiting_has_demand = any(inter[d].vehicle_count > 0 for d in waiting.directions)
         red_time = max(inter[d].time_since_green for d in waiting.directions)
 
@@ -57,6 +63,9 @@ class AdaptiveController(TrafficController):
             "waiting_red_time": round(red_time, 1),
             "time_in_phase": round(inter.time_in_phase, 1),
         }
+        if served_info or waiting_info:
+            reason.update({f"served_{k}": v for k, v in served_info.items()})
+            reason.update({f"waiting_{k}": v for k, v in waiting_info.items()})
 
         if inter.time_in_phase < self.min_green:
             return ControlDecision.keep(rule="min_green", **reason)

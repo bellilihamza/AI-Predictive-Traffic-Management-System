@@ -60,6 +60,13 @@ controllers:
     # Fairness: force a switch (after min green) when the competing group has
     # been red for longer than this, as long as it has any demand.
     max_red_wait: 90
+  predictive:
+    # Adaptive rules + anticipation: pressure += prediction_weight * predicted arrivals/min
+    # of the phase group over the next horizon_min minutes. Tuned on validation days only.
+    prediction_weight: 0.5
+    horizon_min: 5
+    use_warmup: true          # use the historical-average forecast before 15 min of history exist
+    model: null               # e.g. random_forest_v1; null = most recently trained model
 
 prediction:
   horizons: [5, 15]         # minutes ahead
