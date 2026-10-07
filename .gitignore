@@ -27,3 +27,6 @@ datasets/generated/
 
 # Trained model binaries (metadata.json files are committed)
 models/**/*.joblib
+
+# Per-day evaluation runs (large); summaries (runs.csv, summary.md, config.json) are committed.
+experiments/day_evaluation/*/runs/
