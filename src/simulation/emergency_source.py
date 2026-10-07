@@ -151,3 +151,16 @@ def dispatch(conn: Any, vehicle_id: str, type_id: str, from_edge: str, to_edge: 
     conn.route.add(route_id, edges)
     conn.vehicle.add(vehicle_id, route_id, typeID=type_id, depart="now", departLane="best", departSpeed="max")
     return edges
+
+
+def entry_points(network: NetworkConfig) -> dict[str, tuple[str, str]]:
+    """Where an emergency vehicle can enter / leave: name -> (in edge, out edge).
+
+    Single intersection: the four approaches; a network: its external entry arms.
+    """
+    if network.entries:
+        return {name: (e.in_edge, e.out_edge) for name, e in network.entries.items()}
+    from src.simulation.routes import exit_edge
+
+    inter = network.intersections[0]
+    return {d: (edge, exit_edge(Direction(d))) for d, edge in inter.approaches.items()}

@@ -20,6 +20,8 @@ class RunRequest(BaseModel):
     duration: float | None = Field(None, gt=0, description="for a scenario: demand period in seconds")
     seed: int = 42
     speed: float = Field(10.0, ge=0, description="simulated seconds per wall-clock second; 0 = as fast as possible")
+    emergency_priority: bool = Field(True, description="emergency vehicle priority / green corridors on or off "
+                                                       "(vehicles are tracked either way)")
     gui: bool = Field(False, description="also open sumo-gui (local machine only)")
 
     @model_validator(mode="after")
@@ -27,6 +29,19 @@ class RunRequest(BaseModel):
         if (self.scenario is None) == (self.day is None):
             raise ValueError("give exactly one of 'scenario' or 'day'")
         return self
+
+
+class EmergencyRegisterRequest(BaseModel):
+    """Dispatch an emergency vehicle into the running simulation (it is then detected like any other).
+
+    There is deliberately no endpoint that sets a signal: priority always goes through the
+    EmergencyPriorityManager and the SafetyLayer.
+    """
+
+    type: str = Field("ambulance", description="ambulance | fire_truck | police")
+    origin: str = Field(..., description="entry: north/south/east/west (single) or an entry arm such as wA (grid)")
+    destination: str = Field(..., description="exit, same names as origin")
+    vehicle_id: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{1,40}$")
 
 
 class SpeedRequest(BaseModel):
@@ -45,6 +60,7 @@ class RunStatus(BaseModel):
     timestamp: str | None = None
     error: str | None = None
     prediction_model: str | None = None
+    emergency_priority: bool | None = None
 
 
 class Message(BaseModel):

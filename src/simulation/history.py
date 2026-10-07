@@ -118,6 +118,8 @@ def store_result(repo: TrafficRepository, result: RunResult, spec: SimulationSpe
         "controller_type": a["controller_type"],
     } for a in result.actions)
     repo.add_predictions({**p, "run_id": run_id} for p in result.predictions)
+    if getattr(result, "emergency", None):
+        repo.add_emergency(run_id, result.emergency, spec.sim_epoch.replace(tzinfo=None))
     if demand is not None:
         repo.add_events(_event_rows(demand, run_id, result))
 

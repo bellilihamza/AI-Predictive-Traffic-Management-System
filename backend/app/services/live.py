@@ -16,12 +16,14 @@ import logging
 import threading
 import time
 from collections import deque
-from datetime import date, datetime, time as dtime
+from concurrent.futures import Future
+from datetime import date, datetime, time as dtime, timedelta
 from typing import Any, Callable
 
 from src.config import AppConfig
 from src.control.explain import explain_action, explain_decision
 from src.control.fixed import FixedTimeController
+from src.emergency.manager import EmergencyPriorityManager
 from src.simulation.history import GENERATED_DIR, prepare_any_day
 from src.simulation.scenario_runner import build_controllers, load_predictor, new_experiment_id, scenario_spec
 from src.simulation.session import SimulationSession, StepRecord
@@ -72,6 +74,9 @@ class LiveSimulationService:
         self.recent_actions: deque[dict[str, Any]] = deque(maxlen=50)
         self.speed = 10.0
         self._spec = None
+        self.emergency: EmergencyPriorityManager | None = None
+        self._commands: list[tuple[Callable[[SimulationSession], Any], Future]] = []
+        self._dispatched = 0
 
     # ------------------------------------------------------------- commands
     def start(self, request: Any) -> dict[str, Any]:
@@ -88,7 +93,8 @@ class LiveSimulationService:
         run_id = new_experiment_id().replace("EXP", "LIVE")
         source = request.scenario or f"day {request.day}" + (f" from {request.start_time}" if request.start_time else "")
         self.status = {"status": "starting", "run_id": run_id, "controller": request.controller,
-                       "source": source, "seed": request.seed, "speed": self.speed, "network": network}
+                       "source": source, "seed": request.seed, "speed": self.speed, "network": network,
+                       "emergency_priority": bool(getattr(request, "emergency_priority", True))}
         self._thread = threading.Thread(target=self._run, args=(request, run_id), name="live-sim", daemon=True)
         self._thread.start()
         return dict(self.status)
@@ -109,6 +115,32 @@ class LiveSimulationService:
         if self.status.get("status") not in ("running", "starting"):
             raise RuntimeError("no simulation is running")
         self._pending_controller = name
+
+    def dispatch_emergency(self, vehicle_type: str, origin: str, destination: str,
+                           vehicle_id: str | None = None, timeout: float = 10.0) -> dict[str, Any]:
+        """Insert an emergency vehicle into the running simulation (applied by the simulation thread)."""
+        from src.simulation.emergency_source import dispatch, entry_points
+
+        if self.status.get("status") not in ("running", "starting"):
+            raise RuntimeError("no simulation is running")
+        points = entry_points(self.run_cfg.net)
+        if origin not in points or destination not in points or origin == destination:
+            raise ValueError(f"origin and destination must be two different of {sorted(points)}")
+        self._dispatched += 1
+        vid = vehicle_id or f"{vehicle_type}_live_{self._dispatched:02d}"
+        future: Future = Future()
+        self._commands.append((lambda session: dispatch(session.client.connection, vid, vehicle_type,
+                                                        points[origin][0], points[destination][1]), future))
+        edges = future.result(timeout=timeout)
+        return {"vehicle_id": vid, "type": vehicle_type, "origin": origin, "destination": destination, "edges": edges}
+
+    def _run_commands(self, session: SimulationSession) -> None:
+        while self._commands:
+            command, future = self._commands.pop(0)
+            try:
+                future.set_result(command(session))
+            except Exception as exc:   # reported to the API caller
+                future.set_exception(exc)
 
     # ------------------------------------------------------------ streaming
     def subscribe(self) -> asyncio.Queue:
@@ -174,9 +206,11 @@ class LiveSimulationService:
             controllers = controller.values() if isinstance(controller, dict) else [controller]
             if any(getattr(c, "needs_prediction", False) for c in controllers) and predictor is None:
                 raise RuntimeError(f"{request.controller} needs a trained prediction model")
+            self.emergency = EmergencyPriorityManager(cfg.emergency, cfg.signal,
+                                                      act=bool(getattr(request, "emergency_priority", True)))
             session = SimulationSession(spec, controller, request.controller, cfg, seed=request.seed,
                                         predictor=predictor, gui=request.gui, begin=begin,
-                                        drain_limit=600.0)
+                                        drain_limit=600.0, emergency=self.emergency)
             session.start()
             first_predictor = next(iter(predictor.values())) if isinstance(predictor, dict) else predictor
             self.status.update(status="running", prediction_model=getattr(first_predictor, "model_version", None))
@@ -191,6 +225,7 @@ class LiveSimulationService:
                     session.set_controller(self._controller_factory(name, cfg, spec), name)
                     self.status["controller"] = name
                     wall_start, sim_start = time.perf_counter(), session.sim_time
+                self._run_commands(session)
                 n_actions = len(session.actions)
                 rec = session.step()
                 for action in session.actions[n_actions:]:
@@ -218,6 +253,9 @@ class LiveSimulationService:
         finally:
             if session is not None:
                 session.close()
+            for _, future in self._commands:     # nobody will run them any more
+                future.set_exception(RuntimeError("simulation ended"))
+            self._commands.clear()
             self._publish({"type": "status", "status": dict(self.status)})
 
     # ------------------------------------------------------------- payloads
@@ -248,6 +286,7 @@ class LiveSimulationService:
             "decision": explain_decision(decision.reason, phase.value).to_dict(),
             "prediction": prediction_to_dict(prediction),
             "alerts": [a.to_dict() for a in congestion_alerts(prediction, cfg.dashboard.alerts)],
+            "emergency": self.emergency.junction_status(node.id) if self.emergency is not None else None,
         }
 
     def _snapshot(self, session: SimulationSession, rec: StepRecord, run_id: str) -> dict[str, Any]:
@@ -266,9 +305,21 @@ class LiveSimulationService:
             **{k: v for k, v in first.items() if k != "controller"},
             "intersections": junctions,
             "recent_actions": list(self.recent_actions)[:8 * len(junctions)],
+            "emergency": self._emergency_payload(rec),
             "metrics": self._summary,
             "data_label": "synthetic/simulated",
         }
+
+    def _emergency_payload(self, rec: StepRecord) -> dict[str, Any] | None:
+        """Active emergency vehicles, their corridors and the event log, with clock times for display."""
+        if self.emergency is None:
+            return None
+        snap = self.emergency.snapshot(rec.state.sim_time)
+        now = datetime.fromisoformat(rec.state.timestamp)
+        clock = lambda t: (now - timedelta(seconds=rec.state.sim_time - t)).isoformat()  # noqa: E731
+        for e in snap["events"]:
+            e["timestamp"] = clock(e["t"])
+        return {**snap, "priority_enabled": self.emergency.act}
 
     @staticmethod
     def _history_point(rec: StepRecord, network: bool = False) -> dict[str, Any]:

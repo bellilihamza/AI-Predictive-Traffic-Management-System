@@ -1,0 +1,265 @@
+{
+  "experiments": {
+    "A": {
+      "scenario": "normal",
+      "description": "Normal traffic, no emergency vehicle (behaviour must be unchanged)",
+      "definition": null
+    },
+    "B": {
+      "scenario": "ambulance_single",
+      "description": "One ambulance, normal traffic",
+      "definition": {
+        "network": "single",
+        "duration": 1800,
+        "description": "One ambulance north -> south through the single intersection, normal traffic.",
+        "base": "normal",
+        "vehicles": [
+          {
+            "id": "ambulance_01",
+            "type": "ambulance",
+            "depart": 600,
+            "edges": [
+              "N_in",
+              "S_out"
+            ]
+          }
+        ]
+      }
+    },
+    "C": {
+      "scenario": "firetruck_single",
+      "description": "Fire truck during the morning peak",
+      "definition": {
+        "network": "single",
+        "duration": 1800,
+        "description": "One fire truck east -> west during the morning peak (heavy north and east).",
+        "base": "morning_peak",
+        "vehicles": [
+          {
+            "id": "firetruck_01",
+            "type": "fire_truck",
+            "depart": 600,
+            "edges": [
+              "E_in",
+              "W_out"
+            ]
+          }
+        ]
+      }
+    },
+    "D": {
+      "scenario": "police_single",
+      "description": "Police vehicle during congestion (evening peak)",
+      "definition": {
+        "network": "single",
+        "duration": 1800,
+        "description": "One police vehicle west -> east during the evening peak (congested east-west).",
+        "base": "evening_peak",
+        "vehicles": [
+          {
+            "id": "police_01",
+            "type": "police",
+            "depart": 600,
+            "edges": [
+              "W_in",
+              "E_out"
+            ]
+          }
+        ]
+      }
+    },
+    "E": {
+      "scenario": "emergency_severe_congestion",
+      "description": "Ambulance in severe congestion",
+      "definition": {
+        "network": "single",
+        "duration": 1800,
+        "description": "Ambulance south -> north in severe congestion on every approach.",
+        "base": "severe_congestion",
+        "vehicles": [
+          {
+            "id": "ambulance_01",
+            "type": "ambulance",
+            "depart": 600,
+            "edges": [
+              "S_in",
+              "N_out"
+            ]
+          }
+        ]
+      }
+    },
+    "F": {
+      "scenario": "multiple_emergency",
+      "description": "Two emergency vehicles, conflicting directions",
+      "definition": {
+        "network": "single",
+        "duration": 1800,
+        "description": "Ambulance north -> south and fire truck east -> west arrive at the same time (conflict).",
+        "base": "normal",
+        "vehicles": [
+          {
+            "id": "ambulance_01",
+            "type": "ambulance",
+            "depart": 600,
+            "edges": [
+              "N_in",
+              "S_out"
+            ]
+          },
+          {
+            "id": "firetruck_01",
+            "type": "fire_truck",
+            "depart": 600,
+            "edges": [
+              "E_in",
+              "W_out"
+            ]
+          }
+        ]
+      }
+    },
+    "G": {
+      "scenario": "emergency_multi_intersection",
+      "description": "Ambulance across the 2x2 grid (A -> B -> D)",
+      "definition": {
+        "network": "grid",
+        "duration": 1800,
+        "description": "Ambulance across the 2x2 grid west -> A -> B -> D -> south (green corridor over three junctions).",
+        "base": "grid_normal",
+        "vehicles": [
+          {
+            "id": "ambulance_01",
+            "type": "ambulance",
+            "depart": 600,
+            "edges": [
+              "wA_A",
+              "A_B",
+              "B_D",
+              "D_sD"
+            ]
+          }
+        ]
+      }
+    },
+    "H": {
+      "scenario": "emergency_during_peak",
+      "description": "Ambulance from the light approach during the morning peak",
+      "definition": {
+        "network": "single",
+        "duration": 1800,
+        "description": "Ambulance from the light south approach against the heavy north flow of the morning peak.",
+        "base": "morning_peak",
+        "vehicles": [
+          {
+            "id": "ambulance_01",
+            "type": "ambulance",
+            "depart": 600,
+            "edges": [
+              "S_in",
+              "N_out"
+            ]
+          }
+        ]
+      }
+    },
+    "I": {
+      "scenario": "emergency_during_congestion",
+      "description": "Ambulance north -> south during the evening peak",
+      "definition": {
+        "network": "single",
+        "duration": 1800,
+        "description": "Ambulance north -> south while east-west is congested (evening peak).",
+        "base": "evening_peak",
+        "vehicles": [
+          {
+            "id": "ambulance_01",
+            "type": "ambulance",
+            "depart": 600,
+            "edges": [
+              "N_in",
+              "S_out"
+            ]
+          }
+        ]
+      }
+    },
+    "J": {
+      "scenario": "multiple_emergency_grid",
+      "description": "Ambulance and police meeting at B and D on the grid",
+      "definition": {
+        "network": "grid",
+        "duration": 1800,
+        "description": "Ambulance west -> A -> B -> D and police north -> B -> D on the grid; they meet at B and D.",
+        "base": "grid_normal",
+        "vehicles": [
+          {
+            "id": "ambulance_01",
+            "type": "ambulance",
+            "depart": 600,
+            "edges": [
+              "wA_A",
+              "A_B",
+              "B_D",
+              "D_sD"
+            ]
+          },
+          {
+            "id": "police_01",
+            "type": "police",
+            "depart": 620,
+            "edges": [
+              "nB_B",
+              "B_D",
+              "D_sD"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "controllers": [
+    "predictive",
+    "adaptive",
+    "rl"
+  ],
+  "seeds": 5,
+  "duration": 1800.0,
+  "workers": 4,
+  "duration_s": 1800.0,
+  "window_s": 300.0,
+  "emergency": {
+    "enabled": true,
+    "priority": {
+      "ambulance": 100.0,
+      "fire_truck": 100.0,
+      "police": 80.0
+    },
+    "vtype_prefixes": {
+      "ambulance": "ambulance",
+      "fire_truck": "fire_truck",
+      "police": "police"
+    },
+    "prepare_horizon_s": 60,
+    "switch_lead_s": 15,
+    "eta_scale_s": 30,
+    "min_planning_speed_ms": 5.0,
+    "stop_speed_ms": 0.5,
+    "stop_distance_m": 100,
+    "lost_after_s": 5,
+    "recovery_compensation": true,
+    "recovery_wait_threshold_s": 30
+  },
+  "signal": {
+    "min_green": 10,
+    "max_green": 60,
+    "yellow": 3,
+    "all_red": 1,
+    "initial_phase": "NS_GREEN",
+    "priority_max_green": 90
+  },
+  "prediction_models": [
+    "random_forest_grid_v1",
+    "random_forest_v1"
+  ]
+}

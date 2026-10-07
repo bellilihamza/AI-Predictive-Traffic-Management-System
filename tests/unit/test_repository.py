@@ -70,3 +70,26 @@ def test_database_url_per_network(monkeypatch):
     assert database_url(network="single").endswith("datasets/traffic.db")
     assert database_url(network="grid").endswith("datasets/traffic_grid.db")
     assert database_url("sqlite:///x.db", network="grid") == "sqlite:///x.db"
+
+
+def test_emergency_vehicles_and_events_roundtrip(repo):
+    repo.save_run(_run("EMR"))
+    record = {
+        "vehicles": [{"id": "ambulance_01", "type": "ambulance", "priority_level": 100.0, "status": "completed",
+                      "destination": "S_out", "route": ["N_in", "S_out"], "detected_at": 601.0, "completed_at": 638.0,
+                      "corridor": {"state": "COMPLETED", "route": ["I01"], "junctions": []}}],
+        "events": [{"t": 601.0, "kind": "detected", "vehicle_id": "ambulance_01", "vehicle_type": "ambulance",
+                    "intersection_id": None, "eta": None, "phase": None, "message": "detected", "detail": {}},
+                   {"t": 601.0, "kind": "active", "vehicle_id": "ambulance_01", "vehicle_type": "ambulance",
+                    "intersection_id": "I01", "eta": 17.0, "phase": "EW_GREEN", "message": "active",
+                    "detail": {"group": "NS"}}],
+        "metrics": {"ev_vehicles": [{"id": "ambulance_01", "travel_time": 37.0}]},
+    }
+    assert repo.add_emergency("EMR", record, datetime(2026, 3, 2, 6)) == (1, 2)
+    vehicles = repo.emergency_vehicles("EMR")
+    assert vehicles.iloc[0]["external_id"] == "ambulance_01" and vehicles.iloc[0]["metrics"]["travel_time"] == 37.0
+    assert str(vehicles.iloc[0]["completed_at"]) == "2026-03-02 06:10:38"
+    events = repo.emergency_events("EMR")
+    assert list(events["event_type"]) == ["detected", "active"] and events.iloc[1]["phase"] == "EW_GREEN"
+    repo.save_run(_run("EMR"), replace=True)          # replacing a run removes its emergency rows too
+    assert repo.emergency_events("EMR").empty and repo.emergency_vehicles("EMR").empty

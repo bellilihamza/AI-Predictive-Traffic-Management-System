@@ -115,6 +115,45 @@ class Event(Base):
     magnitude: Mapped[float] = mapped_column(Float)
 
 
+class EmergencyVehicleRecord(Base):
+    """One emergency vehicle of a run with its green corridor and metrics (milestone 6)."""
+
+    __tablename__ = "emergency_vehicles"
+    __table_args__ = (Index("ix_ev_run", "run_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("simulation_runs.id", ondelete="CASCADE"))
+    external_id: Mapped[str] = mapped_column(String(64))            # vehicle id in the source (SUMO id)
+    type: Mapped[str] = mapped_column(String(32))
+    priority_level: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(16))
+    destination: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    route: Mapped[list | None] = mapped_column(JSON, nullable=True)   # edges
+    corridor: Mapped[dict | None] = mapped_column(JSON, nullable=True)   # junction plans and corridor state
+    detected_at: Mapped[datetime] = mapped_column(DateTime)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    metrics: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class EmergencyEventRecord(Base):
+    """Emergency priority decisions and corridor transitions (signal changes stay in signal_actions)."""
+
+    __tablename__ = "emergency_events"
+    __table_args__ = (Index("ix_eev_run_time", "run_id", "timestamp"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("simulation_runs.id", ondelete="CASCADE"))
+    vehicle_id: Mapped[str] = mapped_column(String(64))             # external id
+    vehicle_type: Mapped[str] = mapped_column(String(32))
+    intersection_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    event_type: Mapped[str] = mapped_column(String(16))             # detected, planned, active, conflict, ...
+    timestamp: Mapped[datetime] = mapped_column(DateTime)
+    eta: Mapped[float | None] = mapped_column(Float, nullable=True)
+    phase: Mapped[str | None] = mapped_column(String(16), nullable=True)   # signal phase when it happened
+    decision: Mapped[str] = mapped_column(Text)                      # human-readable message
+    reason: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
 class ModelVersion(Base):
     __tablename__ = "model_versions"
 

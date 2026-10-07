@@ -198,3 +198,66 @@ def test_close_subscribers_ends_open_handlers(client):
         assert _wait_for(lambda: live.subscriber_count == 1, timeout=5)
         live.close_subscribers()
         assert _wait_for(lambda: live.subscriber_count == 0, timeout=5)
+
+
+def test_emergency_options_and_validation(client):
+    sims = client.get("/api/simulations").json()
+    assert {"ambulance_single", "multiple_emergency"} <= {s["name"] for s in sims["scenarios"] if s["emergency"]}
+    assert {t["type"] for t in sims["emergency"]["types"]} == {"ambulance", "fire_truck", "police"}
+    assert sims["emergency"]["endpoints"] == ["east", "north", "south", "west"]
+    grid = client.get("/api/simulations", params={"network": "grid"}).json()
+    assert "emergency_multi_intersection" in {s["name"] for s in grid["scenarios"] if s["emergency"]}
+    assert "wA" in grid["emergency"]["endpoints"]
+    body = {"type": "ambulance", "origin": "north", "destination": "south"}
+    assert client.post("/api/emergency/register", json=body).status_code == 409        # nothing running
+    assert client.post("/api/emergency/register", json={**body, "type": "taxi"}).status_code == 422
+    assert client.get("/api/emergency/vehicles").status_code == 404
+    assert client.get("/api/emergency/active").json()["vehicles"] == []
+
+
+@pytest.mark.sumo
+def test_live_emergency_corridor_on_the_grid(client):
+    r = client.post("/api/simulations/run", json={"controller": "adaptive", "network": "grid",
+                                                   "scenario": "emergency_multi_intersection", "duration": 900,
+                                                   "speed": 60})
+    assert r.status_code == 200 and r.json()["emergency_priority"] is True
+    seen: dict = {}
+
+    def corridor_visible() -> bool:   # keep the first snapshot in which a junction shows the emergency
+        r = client.get("/api/traffic/current")
+        if r.status_code == 200 and any(j["emergency"] for j in r.json()["intersections"].values()):
+            seen["snap"] = r.json()
+        return "snap" in seen
+
+    assert _wait_for(corridor_visible)
+    snap = seen["snap"]
+    statuses = {j: s["emergency"] for j, s in snap["intersections"].items() if s["emergency"]}
+    assert statuses and all(s["vehicle_id"] == "ambulance_01" for s in statuses.values())
+    assert snap["emergency"]["events"][0]["timestamp"]                         # clock time for the log
+    assert _wait_for(lambda: client.get("/api/emergency/corridors").json()["corridors"][0]["state"] == "COMPLETED",
+                     timeout=120)
+    client.post("/api/simulations/stop")
+    corridors = client.get("/api/emergency/corridors").json()["corridors"]
+    assert corridors[0]["route"] == ["A", "B", "D"] and corridors[0]["state"] == "COMPLETED"
+    detail = client.get("/api/emergency/ambulance_01").json()
+    assert [e["intersection_id"] for e in detail["events"] if e["kind"] == "passed"] == ["A", "B", "D"]
+    assert client.get("/api/emergency/nobody").status_code == 404
+    phases = [SignalPhase(a["phase"]) for a in sorted(client.app.state.live.recent_actions, key=lambda a: a["sim_time"])
+              if a["intersection_id"] == "B"]
+    validate_sequence(phases)
+
+
+@pytest.mark.sumo
+def test_dispatch_an_emergency_vehicle_into_a_live_run(client):
+    r = client.post("/api/simulations/run", json={"controller": "predictive", "scenario": "normal", "duration": 900,
+                                                   "speed": 30})
+    assert r.status_code == 200
+    assert _wait_for(lambda: client.get("/api/traffic/current").status_code == 200)
+    reply = client.post("/api/emergency/register", json={"type": "police", "origin": "west", "destination": "east"})
+    assert reply.status_code == 200, reply.text
+    vid = reply.json()["data"]["vehicle_id"]
+    assert reply.json()["data"]["edges"] == ["W_in", "E_out"]
+    assert _wait_for(lambda: any(v["id"] == vid for v in client.get("/api/emergency/vehicles").json()["vehicles"]))
+    assert client.post("/api/emergency/register",
+                       json={"type": "police", "origin": "west", "destination": "west"}).status_code == 422
+    client.post("/api/simulations/stop")

@@ -14,7 +14,7 @@ from typing import Any
 
 import pandas as pd
 
-from src.config import PROJECT_ROOT, AppConfig, available_networks, load_scenarios
+from src.config import PROJECT_ROOT, AppConfig, available_networks, load_emergency_scenarios, load_scenarios
 from src.database.database import get_engine, init_db
 from src.database.repository import TrafficRepository
 
@@ -83,13 +83,25 @@ class DataService:
                 "link_length_m": net.link_length_m, "data_label": "synthetic/simulated"}
 
     def scenarios(self, network: str = "single") -> list[dict[str, Any]]:
+        """Demand scenarios of the network, then its emergency scenarios (``emergency: true``)."""
         if network == "single":
             data = load_scenarios()["scenarios"]
         else:
             from src.simulation.network_demand import network_demand_config
 
             data = network_demand_config(self.network_cfg(network).net).get("scenarios", {})
-        return [{"name": n, "description": s.get("description", "")} for n, s in data.items()]
+        out = [{"name": n, "description": s.get("description", ""), "emergency": False} for n, s in data.items()]
+        out += [{"name": n, "description": s.get("description", ""), "emergency": True}
+                for n, s in load_emergency_scenarios().items() if s["network"] == network]
+        return out
+
+    def emergency_options(self, network: str = "single") -> dict[str, Any]:
+        """Vehicle types (with priority) and entry/exit points for dispatching an emergency vehicle."""
+        from src.simulation.emergency_source import EMERGENCY_VTYPES, entry_points
+
+        cfg = self.network_cfg(network)
+        return {"types": [{"type": t, "priority": cfg.emergency.priority.get(t)} for t in EMERGENCY_VTYPES],
+                "endpoints": sorted(entry_points(cfg.net)), "enabled": cfg.emergency.enabled}
 
     # ------------------------------------------------------------------ models
     def prediction_meta(self, network: str = "single") -> dict[str, Any] | None:

@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
-from backend.app.schemas import Message, RunRequest, RunStatus, SpeedRequest
+from backend.app.schemas import EmergencyRegisterRequest, Message, RunRequest, RunStatus, SpeedRequest
 from src.errors import ConfigurationError
 from src.simulation.scenario_runner import CONTROLLERS
 
@@ -140,7 +140,8 @@ def simulations(request: Request, network: str = "single") -> dict[str, Any]:
     return {"status": RunStatus(**_status(request)).model_dump(), "network": network,
             "networks": data.networks(), "intersections": data.network_cfg(network).net.ids,
             "scenarios": data.scenarios(network), "days": data.history_days(network),
-            "controllers": controller_availability(request, network)}
+            "controllers": controller_availability(request, network),
+            "emergency": data.emergency_options(network)}
 
 
 def _status(request: Request) -> dict[str, Any]:
@@ -191,6 +192,67 @@ def activate_controller(controller: str, request: Request) -> Message:
         raise HTTPException(409, str(exc)) from None
     return Message(detail=f"{controller} will take over at the next simulation step; "
                           "the safety layer keeps the current phase timing")
+
+
+# ----------------------------------------------------------------- emergency
+def _emergency(request: Request):
+    manager = _live(request).emergency
+    if manager is None:
+        raise HTTPException(404, "No simulation has run yet; start one with POST /api/simulations/run")
+    return manager
+
+
+@router.get("/emergency/active")
+def emergency_active(request: Request) -> dict[str, Any]:
+    """Emergency vehicles with an unfinished green corridor in the live run."""
+    latest = (_live(request).latest or {}).get("emergency") or {"vehicles": []}
+    active = [v for v in latest["vehicles"] if v["corridor"]["state"] not in ("COMPLETED", "CANCELLED")]
+    return {"vehicles": active, "priority_enabled": latest.get("priority_enabled")}
+
+
+@router.get("/emergency/vehicles")
+def emergency_vehicles(request: Request) -> dict[str, Any]:
+    manager = _emergency(request)
+    return {"vehicles": [{**v.to_dict(), "corridor_state": manager.corridors[v.id].state.value}
+                         for v in manager.vehicles.values()]}
+
+
+@router.get("/emergency/events")
+def emergency_events(request: Request, limit: int = Query(100, ge=1, le=1000)) -> dict[str, Any]:
+    events = _emergency(request).events
+    return {"events": [e.to_dict() for e in events[-limit:]]}
+
+
+@router.get("/emergency/corridors")
+def emergency_corridors(request: Request) -> dict[str, Any]:
+    return {"corridors": [c.to_dict() for c in _emergency(request).corridors.values()]}
+
+
+@router.post("/emergency/register", response_model=Message)
+def emergency_register(body: EmergencyRegisterRequest, request: Request) -> Message:
+    """Dispatch an emergency vehicle into the running simulation. It is then detected, planned and
+    prioritised like any other; no endpoint sets a signal directly."""
+    live = _live(request)
+    if body.type not in request.app.state.cfg.emergency.priority:
+        raise HTTPException(422, f"Unknown emergency vehicle type {body.type}")
+    try:
+        result = live.dispatch_emergency(body.type, body.origin, body.destination, body.vehicle_id)
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return Message(detail=f"{body.type} {result['vehicle_id']} dispatched from {body.origin} to {body.destination}",
+                   data=result)
+
+
+@router.get("/emergency/{vehicle_id}")
+def emergency_vehicle(vehicle_id: str, request: Request) -> dict[str, Any]:
+    manager = _emergency(request)
+    vehicle = manager.vehicles.get(vehicle_id)
+    if vehicle is None:
+        raise HTTPException(404, f"Unknown emergency vehicle {vehicle_id}")
+    return {"vehicle": vehicle.to_dict(), "corridor": manager.corridors[vehicle_id].to_dict(),
+            "events": [e.to_dict() for e in manager.events if e.vehicle_id == vehicle_id]}
 
 
 @router.get("/experiments")
