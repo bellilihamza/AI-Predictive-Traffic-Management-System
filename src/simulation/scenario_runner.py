@@ -26,15 +26,12 @@ from src.control.adaptive import AdaptiveController
 from src.control.base import TrafficController
 from src.control.fixed import FixedTimeController
 from src.control.predictive import PredictiveController
-from src.control.safety import SafetyLayer
 from src.control.webster import average_window_demand, critical_lane_flows, webster_plan
 from src.errors import ConfigurationError
 from src.evaluation.metrics import parse_tripinfo, trip_metrics
 from src.logging_config import setup_logging
-from src.simulation.sumo_client import SumoClient
-from src.simulation.traci_adapter import SIM_EPOCH, TraciAdapter
-from src.traffic.aggregation import MinuteAggregator
-from src.traffic.metrics import StepMetricsCollector
+from src.simulation.session import SimulationSession
+from src.simulation.traci_adapter import SIM_EPOCH
 from src.traffic.state import PhaseGroup, TrafficState
 
 logger = logging.getLogger(__name__)
@@ -197,83 +194,18 @@ def run_simulation(
     }
     (out_dir / "config.json").write_text(json.dumps(run_config, indent=2), encoding="utf-8")
 
-    sumo_args = [
-        "-c", str(spec.sumocfg),
-        "--seed", str(seed),
-        "--end", str(duration + drain_limit),
-        "--step-length", str(cfg.sumo.step_length),
-        "--tripinfo-output", str(tripinfo),
-        "--device.emissions.probability", "1",
-        "--no-step-log", "true",
-        "--no-warnings", "true",
-        *cfg.sumo.extra_args,
-    ]
-    if gui:
-        sumo_args += ["--start", "true", "--quit-on-end", "true", "--delay", str(gui_delay_ms)]
-
-    collector = StepMetricsCollector()
-    aggregator = MinuteAggregator(cfg.intersection.id, cfg.sumo.step_length)
-    minute_rows: list[dict[str, Any]] = []
-    actions: list[dict[str, Any]] = []
-    predictions: list[dict[str, Any]] = []
-    safety = SafetyLayer(cfg.signal)
-    controller.reset()
-    if predictor:
-        predictor.reset()
+    session = SimulationSession(spec, controller, controller_name, cfg, seed=seed, drain_limit=drain_limit,
+                                predictor=predictor, tripinfo=tripinfo, gui=gui, gui_delay_ms=gui_delay_ms)
     wall_start = time.perf_counter()
-    unfinished = 0
-    blocked = 0  # vehicles generated after the demand period and never inserted
-
     logger.info("Experiment started", extra={"experiment_id": experiment_id, "controller": controller_name,
                                               "scenario": spec.scenario, "seed": seed})
-    with SumoClient(sumo_args, gui=gui, sumo_home=cfg.sumo.home, port=cfg.sumo.port,
-                    backend=cfg.sumo.backend) as client:
-        adapter = TraciAdapter(client, cfg.intersection, sim_epoch=spec.sim_epoch)
-        adapter.initialise()
-        adapter.apply_signal(safety.phase)
-        prediction = None
-        while True:
-            client.step()
-            now = adapter.sim_time()
-            state = adapter.get_traffic_state()
-            if now <= duration:
-                collector.record(state)
-                minute_rows.extend(aggregator.add(state))
-            if predictor:
-                new_prediction = predictor.update(state)
-                if new_prediction is not None:
-                    prediction = new_prediction
-                    predictions.extend(_prediction_rows(new_prediction, cfg.intersection.id, predictor.model_version))
-            decision = controller.decide(state, prediction)
-            update = safety.update(now, decision)
-            if update.changed:
-                adapter.apply_signal(update.phase)
-                actions.append({
-                    "sim_time": now,
-                    "timestamp": state.timestamp,
-                    "intersection_id": cfg.intersection.id,
-                    "phase": update.phase.value,
-                    "previous_phase": update.previous_phase.value if update.previous_phase else "",
-                    "previous_duration": update.previous_duration,
-                    "action": update.trigger,
-                    "controller_type": controller_name,
-                    "reason": json.dumps(update.reason, sort_keys=True),
-                })
-                if update.previous_phase is not None and update.previous_phase.is_green:
-                    logger.debug("Controller decision", extra={"t": now, "green": update.previous_phase.value,
-                                                               "green_duration": update.previous_duration,
-                                                               "trigger": update.trigger})
-            if now >= duration:
-                blocked += adapter.block_new_arrivals()
-                remaining = adapter.running_vehicles()
-                if remaining == 0:
-                    break
-                if now >= duration + drain_limit:
-                    unfinished = remaining
-                    logger.warning("Drain limit reached", extra={"unfinished_vehicles": unfinished})
-                    break
-        end_time = adapter.sim_time()
-    minute_rows.extend(r for r in aggregator.flush() if r["samples"] >= 30)
+    with session:
+        while not session.step().done:
+            pass
+        end_time = session.sim_time
+    collector, actions, predictions = session.collector, session.actions, session.predictions
+    minute_rows = session.minute_rows
+    unfinished, blocked = session.unfinished, session.blocked
 
     metrics: dict[str, Any] = {
         **collector.summary(),
@@ -298,15 +230,6 @@ def run_simulation(
                                                 "avg_queue": metrics["avg_queue_length"],
                                                 "output": out_dir})
     return RunResult(experiment_id, out_dir, metrics, run_config, minute_rows, actions, predictions)
-
-
-def _prediction_rows(prediction: Any, intersection_id: str, model_version: str) -> list[dict[str, Any]]:
-    """Flatten a prediction object that provides ``to_rows()``."""
-    rows = prediction.to_rows() if hasattr(prediction, "to_rows") else []
-    for r in rows:
-        r.setdefault("intersection_id", intersection_id)
-        r.setdefault("model_version", model_version)
-    return rows
 
 
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:

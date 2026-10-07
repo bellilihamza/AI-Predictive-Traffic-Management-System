@@ -126,3 +126,28 @@ def test_predictive_closed_loop_with_tiny_model(tmp_path):
     reasons = [json.loads(r["reason"]) for r in rows if r["reason"] not in ("", "{}")]
     assert any(r.get("served_prediction_warmup") is True for r in reasons)    # first 15 minutes
     assert any(r.get("served_prediction_warmup") is False for r in reasons)   # model forecasts afterwards
+
+
+def test_session_controller_swap_keeps_signal_safe(tmp_path):
+    """Swapping controllers mid-run must never produce an illegal or too-short phase."""
+    from src.config import load_config
+    from src.simulation.scenario_runner import build_controller, scenario_spec
+    from src.simulation.session import SimulationSession
+
+    cfg = load_config(env={})
+    spec = scenario_spec("morning_peak", 600)
+    names = ["fixed", "adaptive", "fixed_tuned", "adaptive"]
+    session = SimulationSession(spec, build_controller("fixed", cfg), "fixed", cfg, seed=2, drain_limit=300)
+    with session:
+        t = 0
+        while not session.step().done:
+            t += 1
+            if t % 97 == 0:   # swap at odd moments, including mid-green and mid-transition
+                name = names[(t // 97) % len(names)]
+                session.set_controller(build_controller(name, cfg, spec.demand_schedule), name)
+    phases = [SignalPhase.NS_GREEN] + [SignalPhase(a["phase"]) for a in session.actions]
+    validate_sequence(phases)
+    for a in session.actions:
+        if a["previous_phase"].endswith("GREEN"):
+            assert 10 <= a["previous_duration"] <= 60
+    assert len({a["controller_type"] for a in session.actions}) >= 2

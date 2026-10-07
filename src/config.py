@@ -152,6 +152,16 @@ class RLConfig:
 
 
 @dataclass(frozen=True)
+class DashboardConfig:
+    """Live dashboard / API settings (backend/app)."""
+
+    alerts: Mapping[str, float] = field(default_factory=lambda: {"medium": 12.0, "high": 18.0})
+    max_messages_per_second: float = 10.0   # WebSocket snapshot rate limit
+    history_seconds: int = 900              # recent snapshots kept for charts
+    cors_origins: tuple[str, ...] = ("http://localhost:3000", "http://127.0.0.1:3000")
+
+
+@dataclass(frozen=True)
 class AppConfig:
     sumo: SumoConfig = field(default_factory=SumoConfig)
     paths: PathsConfig = field(default_factory=PathsConfig)
@@ -160,6 +170,7 @@ class AppConfig:
     controllers: ControllersConfig = field(default_factory=ControllersConfig)
     prediction: PredictionConfig = field(default_factory=PredictionConfig)
     rl: RLConfig = field(default_factory=RLConfig)
+    dashboard: DashboardConfig = field(default_factory=DashboardConfig)
     log_level: str = "INFO"
 
     def to_dict(self) -> dict[str, Any]:
@@ -224,6 +235,7 @@ def load_config(path: str | Path | None = None, env: Mapping[str, str] | None = 
             ),
             prediction=_prediction_config(raw.get("prediction") or {}),
             rl=_rl_config(raw.get("rl") or {}),
+            dashboard=_dashboard_config(raw.get("dashboard") or {}),
             log_level=(raw.get("logging") or {}).get("level", "INFO"),
         )
     except TypeError as exc:
@@ -246,6 +258,13 @@ def _rl_config(raw: dict[str, Any]) -> RLConfig:
     if "eval_days" in raw:
         raw["eval_days"] = tuple(str(d) for d in raw["eval_days"])
     return RLConfig(**raw)
+
+
+def _dashboard_config(raw: dict[str, Any]) -> DashboardConfig:
+    raw = dict(raw)
+    if "cors_origins" in raw:
+        raw["cors_origins"] = tuple(raw["cors_origins"])
+    return DashboardConfig(**raw)
 
 
 def load_scenarios(path: str | Path | None = None) -> dict[str, Any]:

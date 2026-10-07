@@ -116,5 +116,15 @@ rl:
     clip_range: 0.2
     net_arch: [64, 64]
 
+dashboard:
+  # Congestion alert thresholds: predicted arrivals per minute on one approach (spec section 49).
+  # No confidence is shown: the forecasting models are not calibrated.
+  alerts:
+    medium: 12
+    high: 18
+  max_messages_per_second: 10   # WebSocket snapshot rate limit
+  history_seconds: 900          # recent snapshots kept for the live charts
+  cors_origins: ["http://localhost:3000", "http://127.0.0.1:3000"]
+
 logging:
   level: INFO
