@@ -31,7 +31,7 @@ from src.control.rl.agent import RLController
 from src.control.rl.observation import ObservationNormalizer, observation_names
 from src.logging_config import setup_logging
 from src.prediction.registry import load_model, next_version, resolve_model_path
-from src.simulation.history import prepare_day
+from src.simulation.history import GENERATED_DIR, prepare_day
 from src.simulation.scenario_runner import load_predictor, run_simulation
 
 
@@ -97,7 +97,9 @@ def main(argv: list[str] | None = None) -> None:
     if set(days) & set(rl.eval_days):
         raise SystemExit("Evaluation days overlap the training days")
 
-    work = Path(tempfile.mkdtemp(prefix=f"rl_{args.variant}_", dir=cfg.paths.experiments_dir))
+    scratch = GENERATED_DIR / "rl_training"
+    scratch.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=f"{args.variant}_", dir=scratch))
     ppo_kwargs = dict(rl.ppo)
     net_arch = ppo_kwargs.pop("net_arch", [64, 64])
 

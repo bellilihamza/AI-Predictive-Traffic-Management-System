@@ -30,3 +30,6 @@ models/**/*.joblib
 
 # Per-day evaluation runs (large); summaries (runs.csv, summary.md, config.json) are committed.
 experiments/day_evaluation/*/runs/
+
+# RL training scratch folders (checkpoints, per-worker demand files, monitor logs)
+experiments/rl_*/
