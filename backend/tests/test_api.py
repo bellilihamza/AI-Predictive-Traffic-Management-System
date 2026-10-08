@@ -225,13 +225,13 @@ def test_live_emergency_corridor_on_the_grid(client):
 
     def corridor_visible() -> bool:   # keep the first snapshot in which a junction shows the emergency
         r = client.get("/api/traffic/current")
-        if r.status_code == 200 and any(j["emergency"] for j in r.json()["intersections"].values()):
+        if r.status_code == 200 and any(j["emergency_status"] for j in r.json()["intersections"].values()):
             seen["snap"] = r.json()
         return "snap" in seen
 
     assert _wait_for(corridor_visible)
     snap = seen["snap"]
-    statuses = {j: s["emergency"] for j, s in snap["intersections"].items() if s["emergency"]}
+    statuses = {j: s["emergency_status"] for j, s in snap["intersections"].items() if s["emergency_status"]}
     assert statuses and all(s["vehicle_id"] == "ambulance_01" for s in statuses.values())
     assert snap["emergency"]["events"][0]["timestamp"]                         # clock time for the log
     assert _wait_for(lambda: client.get("/api/emergency/corridors").json()["corridors"][0]["state"] == "COMPLETED",

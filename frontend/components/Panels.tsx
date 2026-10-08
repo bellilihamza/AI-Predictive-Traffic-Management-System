@@ -1,4 +1,5 @@
 import { Alert, clock, CONTROLLER_LABEL, Direction, DIRECTION_COLOR, DIRECTIONS, Snapshot } from "@/lib/api";
+import { EmergencyBadge } from "./EmergencyPanel";
 
 const PHASE_LABEL: Record<string, string> = {
   NS_GREEN: "NORTH/SOUTH GREEN",
@@ -33,6 +34,16 @@ export function SignalCard({ snap }: { snap: Snapshot | null }) {
         <dt className="text-ink-2">Clock</dt>
         <dd className="tabular text-right">{clock(snap?.timestamp)}</dd>
       </dl>
+      {snap?.emergency_status && (
+        <div className="mt-2 border-t border-line pt-2 text-sm" aria-label="Emergency priority at this junction">
+          <p className="text-xs text-muted">Emergency</p>
+          <EmergencyBadge status={snap.emergency_status} />
+          <p className="text-xs text-ink-2">
+            Movement: from {snap.emergency_status.movement} ({snap.emergency_status.group} group) ·{" "}
+            {snap.emergency_status.reason}
+          </p>
+        </div>
+      )}
       {s && green && (
         <div className="mt-3" aria-label={`Green time ${s.time_in_phase.toFixed(0)} of max ${s.max_green} seconds`}>
           <div className="relative h-2 rounded-full" style={{ background: "var(--surface-2)" }}>

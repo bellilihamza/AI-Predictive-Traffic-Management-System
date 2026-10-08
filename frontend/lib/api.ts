@@ -74,6 +74,72 @@ export interface SignalInfo {
   time_remaining: number | null;
 }
 
+/** Emergency vehicle relevant to one junction (highest priority score), if any. */
+export interface EmergencyJunctionStatus {
+  vehicle_id: string;
+  vehicle_type: string;
+  label: string;
+  icon: string;
+  priority: number;
+  state: "PLANNED" | "PREPARING" | "ACTIVE" | "PASSED" | "CANCELLED";
+  eta: number | null;
+  movement: Direction;
+  group: "NS" | "EW";
+  reason: string;
+}
+
+export interface CorridorJunction {
+  junction_id: string;
+  direction: Direction;
+  movement: string;
+  group: "NS" | "EW";
+  state: EmergencyJunctionStatus["state"];
+  eta: number | null;
+  distance_m: number | null;
+  passed_at: number | null;
+  stops: number;
+}
+
+export interface EmergencyVehicleView {
+  id: string;
+  type: string;
+  label: string;
+  icon: string;
+  priority_level: number;
+  status: string;
+  speed: number;
+  direction: Direction | null;
+  eta: Record<string, number>;
+  corridor: { state: string; route: string[]; junctions: CorridorJunction[] };
+}
+
+export interface EmergencyEvent {
+  t: number;
+  timestamp?: string;
+  kind: string;
+  vehicle_id: string;
+  vehicle_type: string;
+  intersection_id: string | null;
+  eta: number | null;
+  phase: string | null;
+  message: string;
+}
+
+export interface EmergencySnapshot {
+  vehicles: EmergencyVehicleView[];
+  events: EmergencyEvent[];
+  active: number;
+  priority_enabled: boolean;
+}
+
+/** Priority level -> label (levels are configured in configs/default.yaml: emergency.priority). */
+export function priorityLabel(level: number): string {
+  if (level >= 100) return "VERY HIGH";
+  if (level >= 80) return "HIGH";
+  if (level >= 50) return "MEDIUM";
+  return "LOW";
+}
+
 /** Live state of one junction. */
 export interface JunctionState {
   intersection_id: string;
@@ -83,6 +149,7 @@ export interface JunctionState {
   decision: Explanation;
   prediction: Prediction | null;
   alerts: Alert[];
+  emergency_status?: EmergencyJunctionStatus | null;
 }
 
 /** Top-level junction fields describe the first junction; `intersections` holds all of them. */
@@ -102,6 +169,8 @@ export interface Snapshot {
   prediction: Prediction | null;
   alerts: Alert[];
   intersections?: Record<string, JunctionState>;
+  emergency_status?: EmergencyJunctionStatus | null;
+  emergency?: EmergencySnapshot | null;
   metrics: Record<string, number>;
   data_label: string;
 }
@@ -143,6 +212,7 @@ export interface RunStatus {
   error?: string | null;
   prediction_model?: string | null;
   network?: string | null;
+  emergency_priority?: boolean | null;
 }
 
 export interface SimulationOptions {
@@ -150,7 +220,8 @@ export interface SimulationOptions {
   network: string;
   networks: string[];
   intersections: string[];
-  scenarios: { name: string; description: string }[];
+  scenarios: { name: string; description: string; emergency?: boolean }[];
+  emergency?: { types: { type: string; priority: number | null }[]; endpoints: string[]; enabled: boolean };
   days: { run_id: string; date: string; day_type: string; split: string; avg_waiting_time: number | null }[];
   controllers: { name: string; available: boolean; reason: string }[];
 }
@@ -164,6 +235,7 @@ export interface RunRequest {
   duration?: number;
   seed?: number;
   speed?: number;
+  emergency_priority?: boolean;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -194,6 +266,9 @@ export const api = {
   stop: () => request<RunStatus>("/api/simulations/stop", { method: "POST" }),
   speed: (speed: number) => request("/api/simulations/speed", { method: "POST", body: JSON.stringify({ speed }) }),
   activate: (controller: string) => request<{ detail: string }>(`/api/controllers/${controller}/activate`, { method: "POST" }),
+  registerEmergency: (body: { type: string; origin: string; destination: string }) =>
+    request<{ detail: string; data: { vehicle_id: string; edges: string[] } }>("/api/emergency/register",
+      { method: "POST", body: JSON.stringify(body) }),
   recent: (seconds = 600) => request<HistoryPoint[]>(`/api/traffic/recent?seconds=${seconds}`),
   historyDays: (network = "single") =>
     request<{ days: SimulationOptions["days"] }>(`/api/traffic/history?network=${q(network)}`),
@@ -237,6 +312,12 @@ export const CONTROLLER_LABEL: Record<string, string> = {
   predictive: "Predictive",
   rl: "RL (PPO)",
   rl_pred: "RL + forecast",
+};
+
+export const EMERGENCY_TYPE_LABEL: Record<string, string> = {
+  ambulance: "🚑 Ambulance",
+  fire_truck: "🚒 Fire truck",
+  police: "🚓 Police",
 };
 
 export const NETWORK_LABEL: Record<string, string> = {

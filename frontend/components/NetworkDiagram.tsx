@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, Direction, DIRECTION_COLOR, DIRECTIONS, JunctionState, NetworkTopology } from "@/lib/api";
+import { api, Direction, DIRECTION_COLOR, DIRECTIONS, EmergencySnapshot, JunctionState, NetworkTopology } from "@/lib/api";
+import { EmergencyBadge } from "./EmergencyPanel";
 import { lightFor } from "./IntersectionDiagram";
 
 const SIZE = 600;
@@ -32,11 +33,12 @@ function useTopology(name: string | undefined) {
 }
 
 /** 2×2 (or any) network: junction phases, queues per approach, vehicles on the links; click a junction to inspect it. */
-export function NetworkDiagram({ network, junctions, selected, onSelect }: {
+export function NetworkDiagram({ network, junctions, selected, onSelect, emergency }: {
   network: string;
   junctions: Record<string, JunctionState>;
   selected: string;
   onSelect: (id: string) => void;
+  emergency?: EmergencySnapshot | null;
 }) {
   const topology = useTopology(network);
   if (!topology) {
@@ -76,6 +78,15 @@ export function NetworkDiagram({ network, junctions, selected, onSelect }: {
       const [x2, y2] = at[l.to];
       return { key: `${l.from}-${l.to}`, x: (x1 + x2) / 2, y: (y1 + y2) / 2, vertical: x1 === x2, vehicles };
     });
+  // Green corridors: from where each active emergency vehicle enters through the junctions on its route.
+  const corridors = (emergency?.vehicles ?? [])
+    .filter((v) => !["COMPLETED", "CANCELLED"].includes(v.corridor.state) && v.corridor.junctions.length > 0)
+    .map((v) => {
+      const first = v.corridor.junctions[0];
+      const start = origin(first.junction_id, first.direction);
+      const points = [...(start ? [start] : []), ...v.corridor.junctions.map((j) => at[j.junction_id]).filter(Boolean)];
+      return { id: v.id, icon: v.icon, points: points.map(([x, y]) => `${x},${y}`).join(" ") };
+    });
 
   return (
     <figure className="card p-3" aria-label="Network diagram">
@@ -84,6 +95,12 @@ export function NetworkDiagram({ network, junctions, selected, onSelect }: {
         {roads.map(([x1, y1, x2, y2], i) => (
           <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} style={{ stroke: "var(--surface-2)" }} strokeWidth="30"
                 pointerEvents="none" />
+        ))}
+        {corridors.map((c) => (
+          <polyline key={c.id} points={c.points} fill="none" style={{ stroke: "var(--critical)" }} strokeWidth="8"
+                    strokeOpacity="0.45" strokeDasharray="14 8" strokeLinejoin="round" pointerEvents="none">
+            <title>{`Green corridor for ${c.id}`}</title>
+          </polyline>
         ))}
         {linkLabels.map((l) => (
           <text key={l.key} x={l.vertical ? l.x + 22 : l.x} y={l.vertical ? l.y + 4 : l.y - 22}
@@ -144,13 +161,20 @@ export function NetworkDiagram({ network, junctions, selected, onSelect }: {
               </g>
               <text x={cx + BOX + 6} y={cy + BOX + 14} fontSize="12" className="tabular" aria-hidden
                     style={{ fill: "var(--text-secondary)" }}>{state ? `${halted} halted` : "–"}</text>
+              {state?.emergency_status && (
+                <text x={cx + BOX + 6} y={cy + BOX + 29} fontSize="12" fontWeight="700" aria-hidden
+                      style={{ fill: "var(--text-primary)" }}>
+                  {`${state.emergency_status.icon} ${state.emergency_status.state}`}
+                </text>
+              )}
             </g>
           );
         })}
       </svg>
       <figcaption className="mt-1 text-center text-xs text-muted">
         Click a junction to inspect it. Bars: halted vehicles per approach (full arm ≈ {QUEUE_SCALE}); dots: signal per
-        approach (green · yellow · red, hover for the name); labels: vehicles on each link.
+        approach (green · yellow · red, hover for the name); labels: vehicles on each link; dashed red path: emergency
+        green corridor, with each junction&apos;s corridor state under it.
       </figcaption>
     </figure>
   );
@@ -172,6 +196,7 @@ export function JunctionTable({ junctions, selected, onSelect }: {
             <th className="text-left font-normal">Phase</th>
             <th className="text-right font-normal">Halted</th>
             <th className="text-left font-normal pl-3">Last decision</th>
+            <th className="text-left font-normal pl-3">Emergency</th>
           </tr>
         </thead>
         <tbody>
@@ -187,6 +212,7 @@ export function JunctionTable({ junctions, selected, onSelect }: {
               <td className="py-1 text-xs">{j.signal.phase.replace("_", " ")} · {j.signal.time_in_phase.toFixed(0)} s</td>
               <td className="py-1 text-right tabular">{DIRECTIONS.reduce((s, d) => s + j.directions[d].queue_length, 0)}</td>
               <td className="py-1 pl-3 text-xs text-ink-2">{j.decision.headline}</td>
+              <td className="py-1 pl-3">{j.emergency_status ? <EmergencyBadge status={j.emergency_status} /> : <span className="text-xs text-muted">–</span>}</td>
             </tr>
           ))}
         </tbody>

@@ -5,8 +5,13 @@ import { api, CONTROLLER_LABEL, NETWORK_LABEL, RunStatus, SimulationOptions } fr
 
 const SPEEDS = [1, 5, 10, 30, 60, 0];
 
-export function RunControls({ status, onStatus }: { status: RunStatus | null; onStatus: (s: RunStatus) => void }) {
+export function RunControls({ status, onStatus, onOptions }: {
+  status: RunStatus | null;
+  onStatus: (s: RunStatus) => void;
+  onOptions?: (o: SimulationOptions) => void;
+}) {
   const [options, setOptions] = useState<SimulationOptions | null>(null);
+  const [emergencyPriority, setEmergencyPriority] = useState(true);
   const [network, setNetwork] = useState("single");
   const [source, setSource] = useState<"scenario" | "day">("day");
   const [scenario, setScenario] = useState("morning_peak");
@@ -27,6 +32,7 @@ export function RunControls({ status, onStatus }: { status: RunStatus | null; on
           return;
         }
         setOptions(o);
+        onOptions?.(o);
         onStatus(o.status);
         const test = o.days.find((d) => d.split === "test") ?? o.days[o.days.length - 1];
         setDay(test ? test.date : "");
@@ -36,7 +42,7 @@ export function RunControls({ status, onStatus }: { status: RunStatus | null; on
         setController((current) => (o.controllers.find((c) => c.name === current)?.available ? current : "adaptive"));
       })
       .catch((e) => setError(`Cannot reach the API: ${e.message}. Start it with: uvicorn backend.app.main:app`));
-  }, [onStatus, network]);
+  }, [onStatus, onOptions, network]);
 
   const running = status?.status === "running" || status?.status === "starting";
 
@@ -56,8 +62,8 @@ export function RunControls({ status, onStatus }: { status: RunStatus | null; on
     act(async () => {
       const body =
         source === "scenario"
-          ? { controller, network, scenario, speed, seed: 42 }
-          : { controller, network, day, start_time: startTime, speed, seed: 42 };
+          ? { controller, network, scenario, speed, seed: 42, emergency_priority: emergencyPriority }
+          : { controller, network, day, start_time: startTime, speed, seed: 42, emergency_priority: emergencyPriority };
       onStatus(await api.run(body));
     });
 
@@ -104,9 +110,16 @@ export function RunControls({ status, onStatus }: { status: RunStatus | null; on
           <div className="col-span-2">
             <label className={label} htmlFor="scenario">Scenario</label>
             <select id="scenario" className={input} value={scenario} onChange={(e) => setScenario(e.target.value)}>
-              {options?.scenarios.map((s) => (
+              {options?.scenarios.filter((s) => !s.emergency).map((s) => (
                 <option key={s.name} value={s.name}>{s.name} — {s.description}</option>
               ))}
+              {options?.scenarios.some((s) => s.emergency) && (
+                <optgroup label="Emergency vehicles">
+                  {options.scenarios.filter((s) => s.emergency).map((s) => (
+                    <option key={s.name} value={s.name}>🚨 {s.name} — {s.description}</option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
         )}
@@ -152,7 +165,12 @@ export function RunControls({ status, onStatus }: { status: RunStatus | null; on
           )}
         </div>
       </div>
-      <p className="mt-3 text-xs text-ink-2" role="status">
+      <label className="mt-3 flex items-center gap-2 text-xs text-ink-2">
+        <input type="checkbox" checked={emergencyPriority} disabled={running}
+               onChange={(e) => setEmergencyPriority(e.target.checked)} />
+        Emergency vehicle priority (green corridors) — off = emergency vehicles are only tracked
+      </label>
+      <p className="mt-2 text-xs text-ink-2" role="status">
         {status ? (
           <>
             Status: <strong>{status.status}</strong>
@@ -160,6 +178,7 @@ export function RunControls({ status, onStatus }: { status: RunStatus | null; on
             {status.source ? ` · ${status.source}` : ""}
             {status.controller ? ` · ${CONTROLLER_LABEL[status.controller] ?? status.controller}` : ""}
             {status.prediction_model ? ` · forecasts: ${status.prediction_model}` : ""}
+            {status.emergency_priority === false ? " · emergency priority off" : ""}
           </>
         ) : "Status: unknown"}
       </p>

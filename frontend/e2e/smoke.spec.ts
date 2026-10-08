@@ -59,6 +59,40 @@ test("network view shows every junction of the grid", async ({ page }) => {
   await expect(page.getByText(/Status: stopped/)).toBeVisible({ timeout: 30_000 });
 });
 
+test("emergency vehicle gets a green corridor across the grid", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("status").filter({ hasText: /connected$/ })).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel("Network", { exact: true }).selectOption("grid");
+  // Wait for the grid's options (RL is unavailable there) before choosing the traffic source.
+  await expect(page.getByLabel("Controller", { exact: true }).locator("option[value=rl]")).toHaveText(/unavailable/);
+  await page.getByLabel("Traffic", { exact: true }).selectOption("scenario");
+  const scenario = page.getByLabel("Scenario", { exact: true });
+  await expect(scenario.locator("option[value=emergency_multi_intersection]")).toHaveText(/🚨/);
+  await scenario.selectOption("grid_normal");
+  await page.getByLabel("Controller", { exact: true }).selectOption("predictive");
+  await page.getByLabel("Speed", { exact: true }).selectOption("5");   // slow enough to watch the corridor
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText(/Status: running/)).toBeVisible({ timeout: 30_000 });
+
+  // Dispatch an ambulance from the west arm of A to the south arm of D; it is detected and planned like any other.
+  await page.getByLabel("Emergency type").selectOption("ambulance");
+  await page.getByLabel("Emergency origin").selectOption("wA");
+  await page.getByLabel("Emergency destination").selectOption("sD");
+  await page.getByRole("button", { name: "Dispatch" }).click();
+  const panel = page.getByRole("region", { name: "Emergency vehicles", exact: true });
+  await expect(panel).toContainText("ambulance_live_01", { timeout: 30_000 });
+  await expect(panel).toContainText("VERY HIGH");
+  await expect(panel).toContainText(/ACTIVE|PREPARING/);
+  await expect(page.getByLabel("Emergency event log")).toContainText(/Green corridor planned for ambulance_live_01: A → [BC] → D/);
+  await expect(page.getByLabel("Junctions", { exact: true })).toContainText("ambulance_live_01", { timeout: 30_000 });
+  await expect(page.getByLabel("Network diagram")).toContainText(/🚑 (ACTIVE|PREPARING)/);
+  if (shots) await page.screenshot({ path: `${shots}/emergency.png`, fullPage: true });
+  await expect(page.getByLabel("Emergency event log")).toContainText("passed", { timeout: 60_000 });
+
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText(/Status: stopped/)).toBeVisible({ timeout: 30_000 });
+});
+
 test("history shows forecast vs actual with the data split", async ({ page }) => {
   await page.goto("/history");
   await expect(page.getByRole("heading", { name: "Historical traffic" })).toBeVisible();

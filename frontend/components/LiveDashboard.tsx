@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { junctionIds, junctionView, NETWORK_LABEL } from "@/lib/api";
+import { junctionIds, junctionView, NETWORK_LABEL, SimulationOptions } from "@/lib/api";
 import { useLiveFeed } from "@/lib/useLiveFeed";
 import { LiveQueueChart } from "./Charts";
+import { EmergencyLog, EmergencyPanel } from "./EmergencyPanel";
 import { IntersectionDiagram } from "./IntersectionDiagram";
 import { JunctionTable, NetworkDiagram } from "./NetworkDiagram";
 import { AlertsPanel, DecisionFeed, DirectionCards, ForecastPanel, MetricTiles, SignalCard } from "./Panels";
@@ -12,6 +13,8 @@ import { RunControls } from "./RunControls";
 export function LiveDashboard() {
   const { snapshot, status, series, connected, setStatus } = useLiveFeed();
   const [selected, setSelected] = useState<string | null>(null);
+  const [options, setOptions] = useState<SimulationOptions | null>(null);
+  const running = status?.status === "running" || status?.status === "starting";
   const runStatus = snapshot && status?.status === "starting" ? { ...status, status: "running" as const } : status;
   const ids = junctionIds(snapshot);
   const isNetwork = ids.length > 1;
@@ -28,12 +31,18 @@ export function LiveDashboard() {
           {connected ? "connected" : "connecting to API…"}
         </span>
       </div>
-      <RunControls status={runStatus} onStatus={setStatus} />
+      <RunControls status={runStatus} onStatus={setStatus} onOptions={setOptions} />
+      {snapshot?.emergency && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <EmergencyPanel emergency={snapshot.emergency} running={running} options={options?.emergency} />
+          <EmergencyLog emergency={snapshot.emergency} />
+        </div>
+      )}
       {isNetwork && snapshot?.intersections && junction && (
         <>
           <div className="grid gap-4 lg:grid-cols-2">
             <NetworkDiagram network={snapshot.network ?? "grid"} junctions={snapshot.intersections}
-                            selected={junction} onSelect={setSelected} />
+                            selected={junction} onSelect={setSelected} emergency={snapshot.emergency} />
             <JunctionTable junctions={snapshot.intersections} selected={junction} onSelect={setSelected} />
           </div>
           <MetricTiles snap={snapshot} />

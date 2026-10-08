@@ -286,7 +286,7 @@ class LiveSimulationService:
             "decision": explain_decision(decision.reason, phase.value).to_dict(),
             "prediction": prediction_to_dict(prediction),
             "alerts": [a.to_dict() for a in congestion_alerts(prediction, cfg.dashboard.alerts)],
-            "emergency": self.emergency.junction_status(node.id) if self.emergency is not None else None,
+            "emergency_status": self.emergency.junction_status(node.id) if self.emergency is not None else None,
         }
 
     def _snapshot(self, session: SimulationSession, rec: StepRecord, run_id: str) -> dict[str, Any]:
