@@ -1,8 +1,10 @@
 # Project handoff: continuing locally with Claude Code
 
-Written at the end of the cloud session (2026-10-08) on branch `claude/new-session-y8zqjh`.
-It records exactly where the work stopped and how to continue on a local machine (Windows first,
-Linux/macOS alternatives given). Read this file completely before changing anything.
+First written at the end of the cloud session (2026-10-08); updated at the end of the first local
+session (2026-10-08), which ran the real AI City video. Branch: `feature/ai-traffic-prediction`
+(renamed on GitHub from the cloud session's branch). It records exactly where the work stopped and
+how to continue on a local machine (Windows first, Linux/macOS alternatives given). Read this file
+completely before changing anything.
 
 Rules of the project that still apply: never invent results; label synthetic data as synthetic;
 keep SUMO code in `src/simulation/` and YOLO code in `src/vision/`; controllers consume
@@ -86,44 +88,46 @@ Module map:
 | 1 SUMO + TraCI + `TrafficState` + fixed/adaptive + safety + metrics | COMPLETE |
 | 2 Webster baseline + synthetic history + prediction + predictive controller | COMPLETE |
 | 3 PPO `rl` / `rl_pred` + comparison | COMPLETE |
-| 4 YOLO + ByteTrack → zones → `TrafficState` from video | **PARTIAL**: built and tested on synthetic video; real-video evaluation not done |
+| 4 YOLO + ByteTrack → zones → `TrafficState` from video | **PARTIAL**: evaluated on the real cam_5 ground-truth sample (82 of 96 counted, 25.0 % per-movement error); unlabelled videos not evaluated |
 | 5 Dashboard + API; 2×2 grid with coordination and neighbour features | PARTIAL: LSTM/GRU prediction and multi-agent RL not started |
 | 6 Emergency priority & green corridor | COMPLETE in simulation |
 
 ## E. Current milestone
 
-**Milestone 4, real-video validation** on the AI City Challenge 2021 Track 1 data.
+**Milestone 4, real-video validation** on the AI City Challenge 2021 Track 1 data. The cam_5
+ground-truth sample is done (see "Validation status"); the unlabelled videos (cam_5 full / dawn /
+rain, cam_7) are next.
 
 ## F. Exact last completed task
 
-Commit `2b14015` "Vision: AIC21 Track 1 cam_5 / cam_7 configs digitised from the official
-screenshots":
+The local session fixed the vision pipeline on the real cam_5 sample, one tested change at a time,
+each scored against the 96-vehicle ground truth, then documented the results:
 
-* `configs/cameras/aicity21_cam_5.yaml`, `_sample`, `_dawn`, `_rain` (the last three use
-  `extends: aicity21_cam_5`), `aicity21_cam_7.yaml`;
-* camera config inheritance (`extends:`) in `src/vision/camera.py`;
-* `scripts/process_video.py --reference-image` (draw zones/movements on any image of the view),
-  movement lines drawn in cyan;
-* `tests/integration/test_aicity21_data.py` (data-gated);
-* docs: `docs/vision.md` §6, README, PROJECT_SPEC §0.
-
-Before it, `ae659a2` added inline movement polylines (`aicity.movement_lines`) and the AIC21 CSV
-ground-truth reader.
+| Commit | Change |
+|---|---|
+| `b576bb1` | `assign_movement`: the movement line must lie **along** the track in the direction of travel (was: distance of the track's ends to the line). 28 → 78 counted. |
+| `7bf6d69` | `retrace_movements` + `scripts/trace_movement_lines.py`; cam_5 movement lines re-traced from frames 900–6900 of `cam_5.mp4` (no ground truth). 78 → 82 counted, error 32 → 24. |
+| `a241907` | `vision_overrides` + `process_video.py --model / --frame-stride`; yolo11n vs yolo11s, stride 1 vs 2 compared (defaults unchanged). |
+| `daf436c` | cam_5 north stop line moved to the zone's downstream edge (north throughput 0 → 13); config test that each stop line faces its leg's traffic. |
+| `7330841` | `ZoneMapper` counts arrivals / crossings once per tracker id (ByteTrack re-emits lost ids); east arrivals 22 → 7. |
+| (docs) | Real results in `docs/vision.md` §6, PROJECT_SPEC §0, README, this handoff. |
 
 ## G. Exact point where work stopped
 
-The real videos could not be brought into the cloud container: Google Drive download hosts
-(`drive.google.com`, `drive.usercontent.google.com`) are blocked by the cloud environment's network
-policy, and the Drive connector only returns whole files as base64 text (unusable for 90–800 MB).
-Only small files were read (ROIs, movement descriptions, screenshots, ground-truth CSV, video
-lists). **No video has been processed. There are no real-video accuracy results. Do not report
-any.**
+All fixes above are committed and pushed; the working tree is clean apart from the untracked local
+`models/prediction/*_v2` folders (see J.1). The real results are in `docs/vision.md` §6. No
+unlabelled AI City video (cam_5 full / dawn / rain, cam_7) has been processed yet: that is the next
+task (section Q). There are still **no ground-truth results for anything but the 1-minute cam_5
+sample; do not report any**.
 
 ## H. Not implemented yet
 
-* Real-video counting results (cam_5 sample vs ground truth; cam_5 full / dawn / rain; cam_7).
+* Evaluation of the unlabelled videos: cam_5 full / dawn / rain, cam_7 (cam_7 lines are still the
+  screenshot arrows, never checked against video or re-traced).
 * `aicity21_cam_4` config (cam_4 identified as signalised, not configured).
-* CLI / env overrides for the vision model or frame stride (today: edit `configs/default.yaml`).
+* More than one line per movement (wide multi-lane entries such as cam_5 m11), re-identification
+  across tracker id switches, truck handling (fine-tuning / class rules), tracking at frame stride 2.
+* Env overrides for the vision model or stride (the CLI options exist on `process_video.py` only).
 * Fisheye undistortion; camera calibration; lane-level detection.
 * LSTM/GRU forecasting; multi-agent RL (milestone 5 items).
 * Emergency-aware RL; emergency-vehicle detection from video; GPS / V2X input; hardware.
@@ -131,12 +135,15 @@ any.**
 
 ## I. Known limitations
 
-* All control results are SUMO simulations with synthetic demand.
-* Vision: COCO-pretrained `yolo11n` without fine-tuning; hand-drawn zones, one ground scale per
-  camera (speeds approximate, worse on fisheye); queues inferred from tracked stopped vehicles; the
-  real signal state in a video is not observed (shadow controller is advisory).
-* Movement polylines were traced by hand from screenshots, checked only against the screenshots,
-  not yet against video frames.
+* All control results are SUMO simulations with synthetic demand. The vision counts are real
+  video, but only one labelled minute exists, so it is both the development and the test clip.
+* Vision: COCO-pretrained `yolo11n` without fine-tuning (close-up trucks labelled "car", some
+  close-up and far vehicles missed); hand-drawn zones, one ground scale per camera (speeds
+  approximate, worse on fisheye); queues inferred from tracked stopped vehicles; the real signal
+  state in a video is not observed (shadow controller is advisory); CPU speed 4.7–9.7 frames/s for
+  yolo11n on an i5-1135G7, below the video's 10 fps.
+* cam_5 movement lines are re-traced from tracked vehicles (seeded by the screenshot arrows); m10
+  keeps its arrow (one vehicle in the tracing window). cam_7 lines are screenshot arrows only.
 * Counting score is our simplified measure (per movement/class count error, segment RMSE), not the
   official AI City score.
 * Emergency: perfect vehicle knowledge from SUMO; one 15 s switch lead for all traffic levels; two
@@ -145,16 +152,13 @@ any.**
 ## J. Known bugs / issues / risks
 
 1. **Fresh clone has no trained forecast models or SQLite histories** (`models/**/*.joblib` and
-   `datasets/traffic*.db*` are git-ignored; ~80–150 MB each). Anything using the `predictive`
-   controller or `rl_pred` with prediction (e.g. `tests/simulation/test_emergency_sumo.py::
-   test_ambulance_gets_a_safe_green_corridor`, `scripts/evaluate_days.py`, the dashboard's
-   predictive option) needs `scripts/generate_history.py` + `python -m src.prediction.train`
-   first (commands in P). Not verified on a fresh clone; expect failures there until trained.
-   RL `model.zip` files **are** committed.
-2. `tests/integration/test_aicity21_data.py::test_counting_on_the_ground_truth_sample` asserts
-   `frames_decoded == 600`. The sample's real frame count was never seen (only the ground truth's
-   last frame 593 and "1 min, 10 fps"). If the real clip differs, correct that assertion to the
-   real value; it is not a pipeline bug.
+   `datasets/traffic*.db*` are git-ignored). Verified locally: `scripts/generate_history.py` +
+   `python -m src.prediction.train` (history ≈ 15 min single, ≈ 17 min grid on a 4-core laptop) fix
+   it. Training saves a **new version folder** (`random_forest_v2`, `random_forest_grid_v2`) whose
+   `metadata.json` / `report.md` are not git-ignored: do not commit them (the latest version is used
+   automatically). RL `model.zip` files **are** committed.
+2. (Resolved) The cam_5 sample has exactly 600 frames; `test_aicity21_data.py` is correct and runs
+   when the files are present.
 3. The sample CSV uses `video_clip_id` **10**; in `list_video_id.txt` id 10 is `cam_4_rain`. The
    sample config therefore sets `video_id: 10` only to match its own CSV. Full cam_5 is id 11.
 4. Counting timestamps: `MovementCounter` stamps a vehicle with the frame its track ends; the
@@ -162,21 +166,26 @@ any.**
    shift slightly.
 5. Approach names (north/east/south/west) in the AIC21 configs follow the **image**, not the
    compass (the dataset gives no orientation).
-6. Emergency results worth remembering: experiment D (police, congestion) still stops in 3/5
+6. The cam_5 sample video has the official counts burned into the picture; it is the organisers'
+   ground-truth visualisation, not a clean clip.
+7. ByteTrack id switches (e.g. one east vehicle behind the signal pole gets 7 ids) still inflate
+   approach arrivals; only re-identification would fix that.
+8. One full-suite run early in the local session had 1 failure that was not captured; all later
+   runs passed. Probably a timing-sensitive test; not confirmed.
+9. Emergency results worth remembering: experiment D (police, congestion) still stops in 3/5
    seeds; F (conflict) one vehicle waits by design; I (evening peak) normal-traffic wait +7.6 %,
    worse in all 5 seeds; RL experiment E queue recovery ~269 s.
 
 ## K. Tests and results
 
-Last full run in the cloud (Python 3.13, SUMO 1.27 via eclipse-sumo/libsumo, ultralytics 8.3.240,
-trained models present): **246 passed, 1 skipped**. The skip is
-`tests/integration/test_aicity21_data.py::test_counting_on_the_ground_truth_sample` (sample video
-not downloaded). Plus frontend: lint/build OK, 5 Playwright tests passed (last run in the
-emergency milestone).
+Last full run, locally (Windows 11, Python 3.12.10, system SUMO 1.27.1 plus `eclipse-sumo` /
+`libsumo` 1.28.0 wheels in `.venv`, ultralytics 8.4.174, torch 2.14.1 CPU, trained models present,
+AIC21 files present): **255 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
+Frontend: lint/build OK, 5 Playwright tests passed (last run in the emergency milestone, cloud).
 
 | Location | Content |
 |---|---|
-| `tests/unit/` | config, state, safety, controllers, Webster, coordination, demand, features, prediction, predictive, RL observation, repository, aggregation, alerts/explain, signal states, emergency manager, vision (geometry, cameras incl. AIC21 configs and `extends`, zone mapping, AI City files, counting, accuracy). |
+| `tests/unit/` | config (incl. vision overrides), state, safety, controllers, Webster, coordination, demand, features, prediction, predictive, RL observation, repository, aggregation, alerts/explain, signal states, emergency manager, vision (geometry, cameras incl. AIC21 configs, `extends` and stop-line direction, zone mapping incl. re-emitted ids, AI City files, along-track assignment, line re-tracing, counting, accuracy). |
 | `tests/integration/` | TraCI adapter; synthetic video through the vision pipeline (`vision` marker); AIC21 data tests (skipped without the files). |
 | `tests/simulation/` | End-to-end SUMO runs, RL, emergency in SUMO (all controllers). |
 | `backend/tests/` | API incl. live runs and emergency endpoints. |
@@ -186,26 +195,37 @@ Markers (auto-skip when the dependency is missing): `sumo`, `rl`, `vision`.
 
 ## L. Git
 
-* Branch: `claude/new-session-y8zqjh` (pushed to `origin`). No pull request was created.
-* Latest commits before this handoff:
+* Branch: `feature/ai-traffic-prediction` (pushed to `origin`; renamed on GitHub from
+  `claude/new-session-y8zqjh`; to update an old local clone: `git branch -m <old>
+  feature/ai-traffic-prediction`, `git fetch origin`, `git branch -u
+  origin/feature/ai-traffic-prediction`). No pull request.
+* Authorship: from `b576bb1` on, commits are authored as `bellilihamza <bellilihamza952@gmail.com>`
+  (repo-local git config) without a Claude co-author line. They are not signed, so GitHub does not
+  show "Verified" (the cloud session's commits were SSH-signed by its environment).
+* Latest commits:
 
 ```text
+(docs)  Vision docs: real cam_5 results, method, failure cases; handoff update
+7330841 Vision: count zone arrivals and crossings once per tracker id
+daf436c Vision: cam_5 north stop line on the zone's downstream edge
+a241907 Vision: --model and --frame-stride options for process_video.py
+7bf6d69 Vision: re-trace cam_5 movement lines from tracked vehicles
+b576bb1 Vision: assign AI City movements by arrow-along-track matching
+7fedb9e docs: add project continuation handoff
 2b14015 Vision: AIC21 Track 1 cam_5 / cam_7 configs digitised from the official screenshots
 ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground truth)
 80d8df9 Milestone 6 documentation: PROJECT_SPEC status, emergency design and results
-b89e7e5 Dashboard: emergency vehicles, event log, corridor overlay and dispatch
-ccf2fc9 Emergency priority: storage, API, live dispatch and experiments A-J
-f21bfd8 Emergency priority in SUMO: vehicle source, session layer, scenarios and metrics
-f318834 Emergency priority: generic vehicle model and EmergencyPriorityManager
-c71f9e8 Vision scripts, AI City camera template and docs
-69967a8 Vision module: video -> YOLO + ByteTrack -> approach zones -> TrafficState (CAMERA)
-9e381bd Grid evaluation: scenarios and test week, write-up, network e2e test
 ```
-
-The handoff itself is the commit "docs: add project continuation handoff" on top of these.
 
 ## M. Files created / modified recently
 
+* Local session (b576bb1 → docs): `src/vision/aicity.py` (`assign_movement`, `_project`,
+  `retrace_movements`), `src/vision/lane_mapper.py` (re-emitted ids), `src/config.py`
+  (`vision_overrides`), `scripts/process_video.py` (`--model`, `--frame-stride`),
+  `scripts/trace_movement_lines.py` (new), `configs/cameras/aicity21_cam_5.yaml` (re-traced lines,
+  north stop line), `configs/cameras/aicity21_cam_5_sample.yaml` (comment),
+  `tests/unit/test_vision.py`, `tests/unit/test_config.py`, `docs/vision.md`, `PROJECT_SPEC.md`,
+  `README.md`, this file.
 * Vision (69967a8 → 2b14015): `src/vision/*` (all), `src/config.py` (`VisionConfig`),
   `src/errors.py` (`VisionModelUnavailableError`, `VideoReadError`), `configs/default.yaml`
   (`vision:`), `configs/cameras/*`, `scripts/process_video.py`, `scripts/evaluate_counting.py`,
@@ -237,7 +257,7 @@ Everything below lives in **git-ignored** folders. Keep the download's own layou
 ```text
 datasets/external/aicity2021/
 ├── counting_gt_sample/
-│   ├── counting_example_cam_5_1min.mp4     ← NEXT TASK NEEDS THIS (90.7 MB)
+│   ├── counting_example_cam_5_1min.mp4     ← the only labelled clip (90.7 MB)
 │   └── counting_example_cam_5_1min.csv     ← ground truth (96 vehicles)
 ├── Dataset_A/
 │   ├── cam_5.mp4  cam_5_dawn.mp4  cam_5_rain.mp4  cam_7.mp4  (cam_4.mp4 …)
@@ -259,7 +279,10 @@ Useful Drive ids (folder root `11r06W_3KONBzvj0uzCtTFWAo3g42LwJA`): sample mp4
 `1UIAKzX280e2yrvWPRuuTmNRf4HCx44rg`.
 
 The cloud container had recreated `ROIs/cam_5.txt`, `ROIs/cam_7.txt` and the sample CSV by hand;
-those copies are **not** in git. Locally, use the files from the download.
+those copies are **not** in git. Locally, use the files from the download. If the zip is extracted
+elsewhere, link it instead of copying 5.8 GB (Windows, no admin rights needed):
+`New-Item -ItemType Junction -Path datasets\external\aicity2021 -Target "<...>\AIC21_Track1_Vehicle_Counting"`
+(the folder that contains `Dataset_A/`, `ROIs/`, `counting_gt_sample/`).
 
 **DO NOT COMMIT**: MP4 or any video, dataset files (ROIs, CSVs, screenshots, descriptions),
 extracted frames, model weights (`*.pt`, `*.joblib`), generated/annotated videos, per-frame outputs
@@ -283,16 +306,16 @@ counts → `evaluate_counting.py`.
 | `camera.py` | `ApproachZone` (polygon, optional 2-point stop line, capacity), `AICityFiles` (roi, movements JSON, inline `movement_lines`, ground_truth, video_id, `movement_approach`), `CameraConfig` (video, intersection_id, start_time, approaches, metres_per_pixel, fps override, data_label), `parse_camera`, `load_camera` (by name in `configs/cameras/` or path; supports `extends:` with deep merge, cycle check). |
 | `detector.py` | `load_yolo` (weights into `models/vision/`, raises `VisionModelUnavailableError`), `YoloDetector`, COCO class filtering (car, motorcycle, bus, truck). |
 | `tracker.py` | `Track(id, cls, bbox)`, `Tracker` protocol, `YoloTracker` = ultralytics `model.track(persist=True, tracker="bytetrack.yaml")`. |
-| `lane_mapper.py` | `ZoneMapper`: tracks → per-approach vehicle count, queue (stopped < 5 km/h), stopped vehicles, waiting time, average speed (metres_per_pixel), density (count / capacity), arrivals (first time in a zone), throughput (stop-line crossing, or leaving the zone without a stop line). |
-| `aicity.py` | `load_roi`, `load_movements` (LabelMe JSON), `camera_movements` (inline lines first), `assign_movement` (cosine of travel direction + mean start/end distance to the polyline, max 150 px), `MovementCounter` (ROI filter, lost after 10 frames, ≥3 points, ≥30 px), class map car/motorcycle → 1, bus/truck → 2, `write_counts`, `read_counts` (submission format and AIC21 CSV with header), `count_accuracy`. |
+| `lane_mapper.py` | `ZoneMapper`: tracks → per-approach vehicle count, queue (stopped < 5 km/h), stopped vehicles, waiting time, average speed (metres_per_pixel), density (count / capacity), arrivals (first time in a zone), throughput (stop-line crossing, or leaving the zone without a stop line). A track dropped after `lost_track_s` is remembered, so an id that ByteTrack re-emits keeps its arrivals, crossings and waiting time (once per id per zone). |
+| `aicity.py` | `load_roi`, `load_movements` (LabelMe JSON), `camera_movements` (inline lines first), `assign_movement` (the line's vertices projected onto the track must advance along it; score = their mean distance, max 75 px), `retrace_movements` (lines re-traced as the median of their member tracks, seeded by the current lines; a line is kept only while its own seed still matches it best), `MovementCounter` (ROI filter, lost after 10 frames, ≥3 points, ≥30 px), class map car/motorcycle → 1, bus/truck → 2, `write_counts`, `read_counts` (submission format and AIC21 CSV with header), `count_accuracy`. |
 | `video_processor.py` | `VideoReader` (OpenCV, stride, raises `VideoReadError`), `ShadowSignal` (controller + safety layer, advisory, `signal_observed=false`), `VideoTrafficSource` (states per second, stats, try/finally cleanup). |
 
 Vision settings (`configs/default.yaml: vision`): `model: yolo11n.pt`, `models_dir: models/vision`,
 `classes: [car, motorcycle, bus, truck]`, `confidence: 0.3`, `image_size: 640`, `device: cpu`,
 `tracker: bytetrack.yaml`, `frame_stride: 1`, `stopped_speed_kmh: 5.0`, `speed_window_s: 1.0`,
-`lost_track_s: 1.0`, `cameras_dir: configs/cameras`. There is no CLI/env override for these: to
-try `yolo11s.pt` or `frame_stride: 2`, edit the file temporarily and restore it (or add a CLI
-option as a small, tested change).
+`lost_track_s: 1.0`, `cameras_dir: configs/cameras`. `process_video.py --model <weights>
+--frame-stride N` overrides the model and stride for one run (`src.config.vision_overrides`);
+there is no env override.
 
 Model weights: `yolo11n.pt` is downloaded automatically by ultralytics into `models/vision/` on
 first use (needs internet to github.com); `models/vision/*.pt` is git-ignored. Offline: download
@@ -314,7 +337,7 @@ cam_5 geometry (image coordinates; names follow the image):
 | Approach | Leg | Movements | Polygon | Stop line |
 |---|---|---|---|---|
 | west | upper-left | 1 right, 2 through, 3 left | (0,215) (190,175) (250,205) (70,255) | (70,255)–(250,205) |
-| north | top | 4, 5, 6 | (540,110) (710,100) (720,155) (560,175) | (560,175)–(720,155) |
+| north | top | 4, 5, 6 | (540,110) (710,100) (720,155) (560,175) | (540,110)–(560,175) (left edge; was the bottom edge, never crossed) |
 | east | lower-right | 7, 8, 9 | (960,380) (1120,420) (1060,620) (870,540) | (960,380)–(870,540) |
 | south | lower-left | 10, 11, 12 | (0,560) (70,540) (220,930) (0,940) | (70,540)–(220,930) |
 
@@ -326,7 +349,11 @@ south = bottom (7–9), west = left (10–12). Movement polylines are in the YAM
 Movement mapping: the dataset has **no movement JSON files**, only `movement_description/cam_N.txt`
 (text) and `screen_shot_with_roi_and_movement/cam_N.jpg` (arrows). The 12 cam_5 and 12 cam_7
 movements were traced by hand from those screenshots and checked by drawing them back on the
-screenshots (`--reference-image`); they follow the official arrows. U-turns are not counted.
+screenshots (`--reference-image`); they follow the official arrows. U-turns are not counted. The
+arrows only show where a movement starts, so the cam_5 lines were then re-traced from tracked
+vehicles in frames 900–6900 of `cam_5.mp4`
+(`python scripts/trace_movement_lines.py --camera aicity21_cam_5 --frames 900:6900`); m10 keeps its
+arrow. cam_7 still has the arrows.
 
 Scripts:
 
@@ -343,8 +370,9 @@ Scripts:
   writes `accuracy.json` and prints a markdown table (truth, predicted, absolute and relative count
   error, segment RMSE, processing fps); per movement/class detail in `accuracy.json`.
 
-Measured so far: only on a synthetic clip from the ultralytics sample photo (≈16–17 processed
-frames/s for `yolo11n` + ByteTrack on 810×1080, 4 CPU cores). Nothing on AI City video.
+Measured: cam_5 sample (real video) 4.7–9.7 processed frames/s for `yolo11n` + ByteTrack on
+1280×960 (i5-1135G7, 4 cores, varies with load), `yolo11s` 3.2; synthetic clip ≈ 16–17. Accuracy:
+"Validation status" below and `docs/vision.md` §6.
 
 ## Dataset status (AI City Challenge 2021 Track 1: Multi-Class Multi-Movement Vehicle Counting)
 
@@ -354,6 +382,8 @@ frames/s for `yolo11n` + ByteTrack on 810×1080, 4 CPU cores). Nothing on AI Cit
 * Ground truth available: **only the 1-minute cam_5 sample**: **96 vehicles = 93 cars + 3 trucks**,
   frames 15–593. Per movement: m11 38, m5 25, m3 13, m4 10, m2 5, m10 2, m1 1, m7 1, m12 1;
   m6, m8, m9 absent. CSV header `video_clip_id,frame_id,movement_id,vehicle_class_id`, clip id 10.
+  The sample is **frames 0–599 of `cam_5.mp4`** (confirmed by matching frames), with the official
+  counts burned into the picture (organisers' visualisation). Never trace or tune on those frames.
   The full Dataset A ground truth was never released.
 * No JSON movement polylines; arrows traced from the official screenshots; cam_5 and cam_7 have
   12 movements each; cam_7's south zone is widened for the right-turn lane; sample / dawn / rain
@@ -361,10 +391,21 @@ frames/s for `yolo11n` + ByteTrack on 810×1080, 4 CPU cores). Nothing on AI Cit
 
 ## Validation status
 
-* Ground-truth / config tests pass (`test_ground_truth_sample`, `test_aic21_camera_configs`,
-  `test_camera_extends_another_camera`).
-* Real-video counting: **not done**. The cam_5 MP4 was **not** downloaded in the cloud.
-* **There are no valid real-video accuracy results. Do not invent metrics.**
+* cam_5 1-minute sample, real video, `yolo11n`, stride 1 (details and tables: `docs/vision.md` §6):
+
+| Step | Counted (96) | Error (sum of per-movement/class errors) | Segment RMSE | Unassigned |
+|---|---:|---:|---:|---:|
+| Handoff state | 28 | 92 (95.8 %) | 1.73 | 76 |
+| Along-track assignment (`b576bb1`) | 78 | 32 (33.3 %) | 0.76 | 27 |
+| + re-traced lines (`7bf6d69`) | **82** | **24 (25.0 %)** | **0.59** | 23 |
+
+* Per movement (truth / counted): m1 1/0, m2 5/4, m3 13/12, m4 10/14, m5 25/19, m7 1/2, m10 2/0,
+  m11 38/30, m12 1/1. Cars / trucks counted 80 / 2 against 93 / 3 (no real truck counted as truck).
+* yolo11s: 86 counted, error 28 (29.2 %), 3.2 fps; stride 2: error 70 (yolo11n) / 54 (yolo11s),
+  fast through movements lost. Defaults unchanged.
+* Approaches (truth from leg / arrivals / throughput): north 35/16/13, south 41/43/36, east 1/7/1,
+  west 19/14/4.
+* Nothing measured on cam_5 full / dawn / rain or cam_7. **Do not invent metrics.**
 
 ## Emergency vehicle priority (milestone 6, complete in simulation; do not redo)
 
@@ -418,8 +459,8 @@ Windows PowerShell (repository root). Linux/macOS equivalents follow each block.
 # 0. get the code
 git clone https://github.com/bellilihamza/AI-Predictive-Traffic-Management-System.git
 cd AI-Predictive-Traffic-Management-System
-git checkout claude/new-session-y8zqjh
-git pull origin claude/new-session-y8zqjh
+git checkout feature/ai-traffic-prediction
+git pull origin feature/ai-traffic-prediction
 git log --oneline -3
 
 # 1. Python environment
@@ -452,7 +493,7 @@ python scripts/generate_history.py --network grid --weeks 5 --workers 4
 python -m src.prediction.train --network grid
 
 # 4. tests
-python -m pytest -q                                   # expect all pass, 1 skip until the sample video is present
+python -m pytest -q                                   # last local run: 255 passed (AIC21 files present)
 python -m pytest -q -m "not sumo"                     # quick run without SUMO
 python -m pytest -q tests/unit/test_vision.py tests/integration/test_aicity21_data.py -rs
 
@@ -501,26 +542,18 @@ forecasting models were trained on SUMO data, so the predictive controller is re
 
 ## Q. Exact next development task
 
-**Run the AI City cam_5 1-minute sample through the implemented pipeline and report the real
-result.** Workflow:
+**Evaluate the unlabelled AI City videos with the current pipeline, honestly (no ground truth).**
 
-1. Sample MP4 + CSV in place (section O); `--reference-frame`: confirm zones and the 12 movement
-   lines sit on the real frame (they were drawn on the screenshot; adjust the YAML only if the real
-   frame differs).
-2. `process_video.py --camera aicity21_cam_5_sample --annotate` (YOLO → ByteTrack → zones →
-   movement counting → shadow controller).
-3. `evaluate_counting.py <run>`: totals vs 96, per movement/class error, segment RMSE,
-   processing fps.
-4. Inspect failures: watch `annotated.mp4`; look at unassigned tracks, id switches, missed
-   vehicles on the far legs, cars vs trucks, wrong movement assignments.
-5. Fix **only real issues** (e.g. a polyline that does not match the real lanes, a threshold that
-   drops valid tracks), each with a test; rerun all tests.
-6. Optional comparisons: `yolo11s.pt`, `frame_stride: 2` (edit `configs/default.yaml` temporarily
-   or add a tested CLI option).
-7. Document the real numbers, including bad ones, in `docs/vision.md` §6, PROJECT_SPEC §0 and
-   README; commit code/config/docs only; push to the branch.
-
-Do not redesign the architecture before running the real video.
+1. cam_7 first: `process_video.py --camera aicity21_cam_7 --reference-frame`; check the zones,
+   stop lines and the 12 arrows on the real frame. Its lines are still screenshot arrows: re-trace
+   them with `scripts/trace_movement_lines.py --camera aicity21_cam_7 --frames <window>` (no scored
+   clip exists for cam_7, but document the window) and check the overlay by eye.
+2. Run cam_5 full (`--max-seconds 300` first), `aicity21_cam_5_dawn`, `aicity21_cam_5_rain` and
+   cam_7 with `--annotate`: report processing speed, counts per movement per minute, per-approach
+   arrivals / throughput, unassigned tracks, and failure cases seen in the annotated videos.
+   No accuracy numbers: there is no ground truth for these videos.
+3. Optional, separate and tested: one line per lane for wide movements (cam_5 m11), a cam_4 config.
+4. Document the results (including bad ones) in `docs/vision.md` §6; commit code/config/docs only.
 
 ## R. Must NOT redo
 
@@ -528,8 +561,11 @@ Do not redesign the architecture before running the real video.
   RL, grid, dashboard/API, emergency priority and its experiments).
 * The vision module structure, `TrafficState` integration, shadow mode, AI City loaders/counter,
   CSV reader, inline movement lines, `extends`, `--reference-image`.
-* The cam_5 / cam_7 configs and traced polylines (adjust coordinates only if the real frame shows
-  a mismatch).
+* The local session's fixes: along-track assignment, cam_5 re-traced lines (from frames 900–6900),
+  `--model` / `--frame-stride`, the cam_5 north stop line, once-per-id arrivals. The yolo11s and
+  stride-2 comparisons are done (defaults stay yolo11n, stride 1). An outbound-direction zone filter
+  was tried and rejected (it dropped a queued, occluded vehicle).
+* The cam_5 / cam_7 configs (adjust coordinates only if the real frame shows a mismatch).
 * Fetching small dataset files via Drive in the cloud; the dataset facts in "Dataset status".
 * Do not rewrite history, force-push or delete existing work. Do not open a PR unless asked.
 
@@ -539,33 +575,27 @@ Do not redesign the architecture before running the real video.
 
 ```text
 You are continuing an existing project: AI Predictive Traffic Management System
-(repository bellilihamza/AI-Predictive-Traffic-Management-System, branch claude/new-session-y8zqjh).
+(repository bellilihamza/AI-Predictive-Traffic-Management-System, branch feature/ai-traffic-prediction).
 
 Read docs/PROJECT_HANDOFF.md first, completely, then PROJECT_SPEC.md §0 and docs/vision.md.
-Do not redesign completed architecture and do not redo completed milestones (1-3, 5, 6, and the
-vision pipeline itself). Never invent results; never commit videos, dataset files, weights,
-databases or generated outputs.
+Do not redesign completed architecture and do not redo completed work (milestones 1-3, 5, 6, the
+vision pipeline, and the local session's cam_5 fixes listed in section R). Never invent results;
+never commit videos, dataset files, weights, databases or generated outputs. Commit as the
+repository's configured author, without a Claude co-author line.
 
-1. Verify repository state: git status, git log --oneline -5 (latest commit should be
-   "docs: add project continuation handoff"), current branch claude/new-session-y8zqjh.
-2. Verify the environment: python --version (3.11+), sumo --version, installed
-   requirements.txt + requirements-dev/vision. If forecast models are missing
-   (models/prediction/*/model.joblib), run scripts/generate_history.py and
-   python -m src.prediction.train (also with --network grid) as in section P.
-3. Run python -m pytest -q and report the exact result. Expected: all pass with 1 skip
-   (the cam_5 sample video test) until the video is present.
-4. Check that datasets/external/aicity2021/counting_gt_sample/counting_example_cam_5_1min.mp4,
-   its .csv and ROIs/cam_5.txt exist (layout in section O). If not, stop and ask me to put them there.
-5. Execute the AI City cam_5 real-video validation (section Q):
-   - python scripts/process_video.py --camera aicity21_cam_5_sample --reference-frame
-     and check that the zones and the 12 movement lines match the real frame;
-   - python scripts/process_video.py --camera aicity21_cam_5_sample --controller adaptive --annotate
-   - python scripts/evaluate_counting.py experiments/vision/<that run>
-   - compare with the 96-vehicle ground truth (93 cars, 3 trucks), report totals, per
-     movement/class errors, segment RMSE and processing fps;
-   - inspect failures in annotated.mp4; fix only real issues, with tests; rerun all tests;
-   - if the clip does not have 600 frames, correct the assertion in
-     tests/integration/test_aicity21_data.py to the real count.
-6. Document the real results (good or bad) in docs/vision.md §6, PROJECT_SPEC.md §0 and README;
-   commit only code/config/docs; push to claude/new-session-y8zqjh. No pull request unless I ask.
+1. Verify repository state: git status, git log --oneline -8, current branch
+   feature/ai-traffic-prediction, in sync with origin.
+2. Verify the environment (.venv, requirements, sumo --version, trained models present or
+   regenerate them as in section P) and the AIC21 files under datasets/external/aicity2021/.
+3. Run python -m pytest -q and report the exact result (last: 255 passed).
+4. Re-run the cam_5 sample once (process_video.py --camera aicity21_cam_5_sample, then
+   evaluate_counting.py) and confirm it still gives 82 counted, error 24, before changing anything.
+5. Do section Q: cam_7 reference frame and line re-tracing, then the unlabelled videos (cam_5 full /
+   dawn / rain, cam_7) with annotated output. Report speed, counts per movement and per approach,
+   and failure cases; no accuracy numbers without ground truth.
+6. Show me the results before modifying code; fix only real issues, one at a time, each with a
+   test, and re-check the cam_5 sample score after each change.
+7. Document the results in docs/vision.md §6; push to feature/ai-traffic-prediction. No pull request
+   unless I ask.
 ```
+

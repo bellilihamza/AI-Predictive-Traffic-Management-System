@@ -14,7 +14,7 @@ The project is built in milestones (spec §0, §88–92a). **Current status: mil
 | 1 | SUMO intersection + TraCI + `TrafficState` + fixed & adaptive controllers + safety layer + metrics | ✅ done |
 | 2 | Tuned fixed baseline + synthetic history (SQLite) + prediction models + predictive controller | ✅ done |
 | 3 | PPO controllers (`rl`, `rl_pred`) behind the safety layer + comparison | ✅ done |
-| 4 | YOLO + tracking → `TrafficState` from video | pipeline built and tested; evaluation on AI City data waiting for data access |
+| 4 | YOLO + tracking → `TrafficState` from video | pipeline built and tested; real AI City cam_5 sample: 82 of 96 vehicles counted (25 % per-movement error); other videos not evaluated yet |
 | 5 | Dashboard + API ✅ · 2×2 multi-intersection grid with coordination and neighbour features ✅ · advanced prediction (LSTM/GRU), multi-agent RL: not started | partly done |
 | 6 | Emergency vehicle priority & green corridors (ambulance, fire truck, police) through the safety layer, single intersection and grid | ✅ done in simulation (emergency-aware RL and camera detection: not done) |
 
@@ -108,8 +108,9 @@ inspect each junction.
 ByteTrack → hand-drawn approach zones → the same `TrafficState` (source `CAMERA`), with AI City
 Challenge-style vehicle counting per movement. The real signal in a video is not observed, so a
 controller runs in advisory *shadow mode* on the camera stream. Two AI City 2021 Track 1 cameras
-are configured (`configs/cameras/aicity21_*.yaml`); results on those videos are not available yet.
-See [`docs/vision.md`](docs/vision.md).
+are configured (`configs/cameras/aicity21_*.yaml`). On the real cam_5 1-minute ground-truth sample
+it counts 82 of 96 vehicles, with a 25.0 % per-movement error, on a laptop CPU at 5–10 frames/s; trucks
+and some lanes are still missed. See [`docs/vision.md`](docs/vision.md) §6 for the results and failure cases.
 
 **Emergency priority (milestone 6)**: ambulances, fire trucks and police vehicles get a proactive
 green corridor. The system predicts each vehicle's arrival at every junction on its route, prepares

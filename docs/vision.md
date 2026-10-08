@@ -17,11 +17,11 @@ pip install -r requirements-vision.txt     # ultralytics (YOLO + ByteTrack), Ope
 
 YOLO weights (`yolo11n.pt` by default) are downloaded into `models/vision/` on first use.
 
-**Status.** The pipeline is built and tested. The AI City Challenge 2021 Track 1 data (Dataset A
-and the 1-minute ground-truth sample) has been obtained, and two of its signalised intersections
-are configured (section 6), but the videos are not in this environment yet: its network policy
-blocks the Google Drive download hosts. **No accuracy result on real video exists yet**; section 6
-lists what will be measured.
+**Status.** The pipeline is built and tested, and has been run on real video: the AI City
+Challenge 2021 Track 1 cam_5 1-minute sample, the only clip with ground truth. With `yolo11n` on a
+4-core laptop CPU it counts **82 of the 96 vehicles, with a 25.0 % per-movement error**
+(section 6, including the failure cases). The other AI City videos (cam_5 full / dawn / rain,
+cam_7) have no ground truth and have not been evaluated yet.
 
 ## 1. Modules
 
@@ -43,8 +43,8 @@ the SUMO adapter as closely as a camera allows:
 | Field | Camera definition |
 |---|---|
 | `vehicle_count` | tracked vehicles in the zone |
-| `arrivals` | vehicles that entered the zone since the previous second (vehicles already there at the start count once) |
-| `throughput` | vehicles that crossed the zone's stop line (without a stop line: left the zone) |
+| `arrivals` | vehicles that entered the zone since the previous second (vehicles already there at the start count once); once per tracker id |
+| `throughput` | vehicles that crossed the zone's stop line (without a stop line: left the zone); once per tracker id |
 | `queue_length`, `stopped_vehicles` | vehicles in the zone slower than `stopped_speed_kmh` (5 km/h) over `speed_window_s` |
 | `waiting_time` | mean time stopped while in the zone |
 | `average_speed` | km/h from pixel displacement × one `metres_per_pixel` scale (perspective ignored: **approximate**) |
@@ -53,6 +53,11 @@ the SUMO adapter as closely as a camera allows:
 
 A camera usually sees only some arms. Unseen approaches are reported as zeros and listed in
 `metadata.observed_directions`; anything downstream must treat them as unobserved, not as empty.
+
+A track unseen for `lost_track_s` (1 s) leaves the measurements, but ByteTrack keeps a lost id for
+30 frames and re-emits it after a short occlusion (behind a signal pole, for instance). A re-emitted
+id is the same vehicle: its arrivals, stop-line crossings and waiting time are remembered, so it is
+not counted again. Position and speed restart after the gap.
 
 ## 3. The signal: shadow mode
 
@@ -67,9 +72,13 @@ would behave under them.
 
 Track 1 asks for vehicle counts per **movement of interest** (e.g. "from the north arm, turning
 left") and class (car / truck) at fixed cameras, with a region of interest per camera. When a track
-ends, its trajectory inside the ROI is assigned to the movement whose polyline it follows best
-(travel direction + distance of its start and end to the polyline); tracks that are too short or
-match no movement are counted as unassigned. Counts are written in the challenge's line format.
+ends, its trajectory inside the ROI is assigned to the movement whose polyline lies closest
+**along** it: every vertex of the polyline is projected onto the trajectory, the projections must
+advance along it (same direction of travel), and the score is their mean distance (at most 75 px).
+Comparing the line with the track, not the track's ends with the line, matters because movement
+lines may be short arrows while vehicles are tracked right across the junction. Tracks that are too
+short (< 3 points or < 30 px) or match no movement are counted as unassigned. Counts are written in
+the challenge's line format.
 `scripts/evaluate_counting.py` compares them with the ground truth (if the download includes it):
 total counts, absolute error per movement and class, and an RMSE over time segments. This is our
 own simplified measure, **not** the official challenge score.
@@ -83,6 +92,10 @@ python scripts/process_video.py --camera aicity_cam_1 --reference-frame
 python scripts/process_video.py --camera aicity_cam_1 --controller adaptive --annotate [--max-seconds 300] [--store]
 # 3. counting accuracy against the ground truth
 python scripts/evaluate_counting.py experiments/vision/CAM-aicity_cam_1-<timestamp>
+# another detector or frame stride than configs/default.yaml, for comparisons
+python scripts/process_video.py --camera aicity_cam_1 --model yolo11s.pt --frame-stride 2
+# re-trace the movement lines from tracked vehicles (never on frames that are scored)
+python scripts/trace_movement_lines.py --camera aicity21_cam_5 --frames 900:6900
 ```
 
 Outputs go to `experiments/vision/<run>/` (git-ignored, derived from licensed video):
@@ -90,9 +103,11 @@ Outputs go to `experiments/vision/<run>/` (git-ignored, derived from licensed vi
 `annotated.mp4`. `--store` writes the run and its minute rows to `datasets/traffic_camera.db`
 (source `CAMERA`, not synthetic), separate from the SUMO histories.
 
-Speed measured so far: ≈ 16–17 processed frames per second for `yolo11n` + ByteTrack on 810×1080
-frames, CPU only (4 cores), on a clip made from the ultralytics sample photo. `frame_stride` trades
-accuracy for speed.
+Speed: on the real 1280×960 AI City video, `yolo11n` + ByteTrack runs at 4.7–9.7 processed frames
+per second on an Intel i5-1135G7 laptop CPU (4 cores), depending on machine load; that is below the
+video's 10 fps. `yolo11s` runs at 3.2. On a synthetic clip made from the ultralytics sample photo
+(810×1080) `yolo11n` ran at ≈ 16–17. `frame_stride: 2` barely saves time on the real video and
+breaks the tracking of fast vehicles (section 6).
 
 ## 6. AI City Challenge 2021, Track 1 (Dataset A)
 
@@ -107,11 +122,14 @@ What the download does and does not contain:
   10 fps; 93 cars, 3 trucks; 38 on movement 11 and 25 on movement 5, the two through movements of
   one road, then 13 / 10 / 5 on movements 3 / 4 / 2; movements 6, 8 and 9 do not occur). The
   full Dataset A ground truth was never released, so every other video can only be checked by eye.
+  The sample clip is **frames 0–599 of `cam_5.mp4`**, and it is the organisers' ground-truth
+  visualisation: the official counts are burned into the picture next to each exit (e.g. "11C-25").
+  The pipeline does not read that text.
 * **No movement polylines**: movements are drawn as arrows on a screenshot per camera. For the
   cameras used here they were digitised by hand into the camera YAML (`aicity.movement_lines`) and
   checked by drawing them over the screenshot
-  (`process_video.py --camera aicity21_cam_5 --reference-image <screenshot>`): the cyan lines follow
-  the official red arrows.
+  (`process_video.py --camera aicity21_cam_5 --reference-image <screenshot>`). The arrows only show
+  where each movement starts, so for cam_5 they were then re-traced from tracked vehicles (below).
 
 **Cameras configured** (`configs/cameras/`):
 
@@ -128,23 +146,114 @@ four approach zones with stop lines. **Approach names follow the image, not the 
 dataset gives no orientation): for cam_5, west = upper-left leg, north = top, east = lower-right,
 south = lower-left. The fisheye image is not undistorted, so speeds are rough.
 
-**Planned evaluation, once the videos are in this environment:**
+### 6.1 Results on the cam_5 ground-truth sample
 
-1. cam_5 sample: per-movement and per-class counts against the 96 ground-truth vehicles (absolute
-   and relative error, segment RMSE), `yolo11n` vs `yolo11s`, frame stride 1 vs 2, CPU frames/s.
-2. cam_5 (full, dawn, rain) and cam_7: no ground truth, so processing speed, counts per movement,
-   per-approach arrivals per minute, annotated frames checked by eye, failure cases.
-3. The shadow controller on these streams (advisory only), and the SUMO-trained forecaster on the
-   minute rows only as an illustration of the domain shift.
+Real video, `yolo11n` + ByteTrack at frame stride 1, Intel i5-1135G7 CPU. "Error" is the sum over
+movements and classes of |predicted − truth|, our simplified measure, not the official score. The
+1-minute sample is the only labelled clip, so it is both the development and the test clip: the
+numbers are evidence, not a held-out result. No threshold was tuned on it.
 
-Results, including bad ones, will be written here.
+| Step | Counted (truth 96) | Error | Relative | Segment RMSE | Unassigned tracks |
+|---|---:|---:|---:|---:|---:|
+| First run: endpoint-distance assignment, screenshot arrows | 28 | 92 | 95.8 % | 1.73 | 76 |
+| Arrow-along-track assignment (section 4) | 78 | 32 | 33.3 % | 0.76 | 27 |
+| + movement lines re-traced from tracked vehicles | **82** | **24** | **25.0 %** | **0.59** | 23 |
+
+The first run failed for one reason: the arrows only cover where each movement starts, while
+vehicles are tracked across the whole junction. So a track's end lay 300–380 px from the arrow
+even when its direction matched it almost exactly, and the old rule rejected it.
+
+| Movement | m1 | m2 | m3 | m4 | m5 | m6 | m7 | m8 | m9 | m10 | m11 | m12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Truth | 1 | 5 | 13 | 10 | 25 | 0 | 1 | 0 | 0 | 2 | 38 | 1 |
+| Counted | 0 | 4 | 12 | 14 | 19 | 0 | 2 | 0 | 0 | 0 | 30 | 1 |
+
+Cars / trucks: 80 / 2 counted against 93 / 3. Both counted trucks are on m4, where the truth has
+none, so none of the 3 real trucks is counted as a truck.
+
+**Re-traced movement lines** (`scripts/trace_movement_lines.py`, `retrace_movements` in
+`src/vision/aicity.py`):
+* seeded with the screenshot arrows, each line is replaced by the pointwise median of the
+  trajectories assigned to it, and the assignment is repeated;
+* a redrawn line is kept only while its own arrow still lies along it better than any other arrow.
+  This guard stopped the rare m1 from drifting onto the m5 path;
+* traced from frames 900–6900 of `cam_5.mp4` (10 minutes, 704 trajectories, no ground truth). The
+  scored sample is frames 0–599;
+* m10 had a single vehicle in that window and keeps its arrow;
+* the result is consistent with the road layout: each exit receives exactly one right, one through
+  and one left movement from the other three legs.
+
+**Detector and frame stride** (same lines):
+
+| Model | Stride | Tracks | Counted | Error | Relative | Segment RMSE | Cars / trucks | fps |
+|---|---:|---:|---:|---:|---:|---:|---|---:|
+| `yolo11n` | 1 | 189 | 82 | 24 | 25.0 % | 0.59 | 80 / 2 | 6.8 |
+| `yolo11s` | 1 | 206 | 86 | 28 | 29.2 % | 0.66 | 83 / 3 | 3.2 |
+| `yolo11n` | 2 | 97 | 30 | 70 | 72.9 % | 1.68 | 28 / 2 | 5.3 |
+| `yolo11s` | 2 | 112 | 44 | 54 | 56.2 % | 1.45 | 42 / 2 | 2.9 |
+
+* **`yolo11s`** finds more vehicles, and counts one real m5 truck as a truck. But it over-counts
+  m4 more (17), adds false boxes (a "car" on a painted turn arrow) and is 2× slower, so `yolo11n`
+  at stride 1 stays the default.
+* **Stride 2** loses the fast through movements: m11 drops to 3–7 of 38 and m5 to 1–8 of 25,
+  while the slow turns survive. The likely cause, not verified, is that ByteTrack cannot link a
+  fast vehicle's boxes across 0.2 s gaps.
+
+### 6.2 Approach measurements (`TrafficState`) on the sample
+
+Truth = ground-truth vehicles leaving from each leg (movements mapped by `movement_approach`):
+
+| Approach | Truth from leg | Arrivals | Throughput | Mean vehicles | Mean queue | Mean / max waiting (s) |
+|---|---:|---:|---:|---:|---:|---|
+| north | 35 | 16 | 13 | 0.37 | 0.14 | 0.19 / 2.9 |
+| south | 41 | 43 | 36 | 0.83 | 0.34 | 1.65 / 13.6 |
+| east | 1 | 7 | 1 | 1.25 | 0.86 | 4.43 / 20.5 |
+| west | 19 | 14 | 4 | 0.69 | 0.47 | 1.86 / 13.5 |
+
+Two problems were fixed to get here:
+* **The north stop line ran along the traffic, not across it.** Its normal had a cosine of
+  0.04 / 0.18 / 0.62 with the m4 / m5 / m6 entry directions, so no vehicle ever crossed it and
+  north throughput was 0. It is now on the zone's downstream edge (throughput 13), and a config
+  test checks this for every AIC21 camera.
+* **Re-emitted tracker ids were counted again** (section 2). Arrivals went from 22 to 16 (north),
+  46 to 43 (south) and 22 to 7 (east). The east zone's 22 arrivals had been one pickup waiting
+  behind the signal pole, counted 9 times under one id.
+
+The shadow controller made the same three phase changes before and after (advisory only).
+
+**Tried and dropped**: an outbound-direction filter, meant to ignore vehicles leaving the junction
+through an approach zone. No vehicle does that in this clip, and the filter removed the queued,
+partly occluded pickup instead.
+
+### 6.3 Open failure cases (seen in the annotated video)
+
+* **m11 outer lane**: about 8 m11 vehicles enter on an outer lane, 76–91 px from the single m11
+  line. One line per movement does not cover such a wide entry.
+* **m10**: its vehicles drive along the bottom edge of the frame (0 of 2 counted).
+* **m4 / m5 confusion** on the top leg remains (14 / 19 against 10 / 25).
+* **Trucks**: the COCO model labels a close-up truck cab "car". There are no fine-tuned weights.
+* **Missed vehicles**: some large close-up vehicles in the fisheye lower-left get no box, and north
+  vehicles on the far top leg are detected late (16 distinct north arrivals against 35).
+* **Id switches**: the waiting east pickup still gets 7 different ids behind the signal pole,
+  which only re-identification would merge.
+
+**Not done yet**:
+* cam_5 full / dawn / rain and cam_7: no ground truth, so only by eye, by rate and by speed;
+* the SUMO-trained forecaster on camera minute rows, as an illustration of the domain shift.
 
 ## 7. Tests
 
-* `tests/unit/test_vision.py`: geometry, camera validation, zone mapping on scripted tracks
-  (arrivals, stop-line throughput, queue, waiting time, speed), AI City files, movement assignment and
-  accuracy, the camera template, camera inheritance (`extends`), and the AIC21 camera configs
-  (12 movements, one leg per approach, each digitised line matched to itself).
+* `tests/unit/test_vision.py`:
+  * geometry, camera validation, the camera template and camera inheritance (`extends`);
+  * zone mapping on scripted tracks: arrivals, stop-line throughput, queue, waiting time, speed, and
+    a tracker id re-emitted after a gap counting once;
+  * AI City files and accuracy;
+  * movement assignment: a short arrow matched to a track that runs past it, wrong direction, too
+    far, turn against through from the same leg;
+  * line re-tracing: extension to the exit across lanes, rare movements keeping their seed;
+  * the AIC21 camera configs: 12 movements, one leg per approach, each line matched to itself, each
+    stop line facing its leg's traffic.
+* `tests/unit/test_config.py`: the `--model` / `--frame-stride` overrides.
 * `tests/integration/test_aicity21_data.py`: runs only where the AIC21 files were downloaded
   (skipped otherwise): the ground-truth sample has 96 vehicles in 600 frames, and (`vision` marker)
   the full pipeline runs on the sample clip and is scored.
@@ -155,8 +264,16 @@ Results, including bad ones, will be written here.
 
 ## 8. Limitations
 
-* Hand-drawn zones and one ground scale per camera; no lane-level detection, no camera calibration.
-* A pretrained COCO model (`yolo11n`) without fine-tuning; small or occluded vehicles are missed.
+* Hand-drawn zones and one ground scale per camera; no lane-level detection, no camera
+  calibration, no fisheye undistortion.
+* One line per movement: wide multi-lane entries are only partly covered (cam_5 m11).
+* A pretrained COCO model (`yolo11n`) without fine-tuning: small, occluded, close-up and
+  far-away vehicles are missed, and close-up trucks are often labelled "car".
+* There is no re-identification: a vehicle that gets a new tracker id after an occlusion is
+  counted again in the approach measurements.
+* Only one minute of real video has ground truth, so the accuracy figures come from the clip that
+  was also used for development.
+* CPU speed (4.7–9.7 frames/s for `yolo11n`) is below the 10 fps of the AI City video.
 * Queues are inferred from tracked stopped vehicles, so a queue longer than the visible zone is
   undercounted.
 * The real signal is not observed; the shadow controller's decisions are advisory.
