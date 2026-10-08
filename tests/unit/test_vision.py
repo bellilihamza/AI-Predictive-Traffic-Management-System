@@ -247,3 +247,17 @@ def test_aic21_camera_configs(name):
     # the lines are distinct enough that a vehicle driving exactly along one is matched to it
     for movement, line in lines.items():
         assert assign_movement(line, lines) == movement, (name, movement)
+    # each stop line faces the traffic of its leg: its normal, pointing away from the zone, agrees with
+    # where the leg's movements go (a line drawn along the traffic would never be crossed)
+    for d, zone in cam.approaches.items():
+        (ax, ay), (bx, by) = zone.stop_line
+        nx, ny = by - ay, ax - bx
+        cx, cy = (sum(c) / len(zone.polygon) for c in zip(*zone.polygon))
+        if ((ax + bx) / 2 - cx) * nx + ((ay + by) / 2 - cy) * ny < 0:
+            nx, ny = -nx, -ny
+        nx, ny = nx / (nx * nx + ny * ny) ** 0.5, ny / (nx * nx + ny * ny) ** 0.5
+        cosines = []
+        for m in (m for m, a in cam.aicity.movement_approach.items() if a is d):
+            (x0, y0), (x1, y1) = lines[m][0], lines[m][min(3, len(lines[m]) - 1)]
+            cosines.append(((x1 - x0) * nx + (y1 - y0) * ny) / ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5)
+        assert sum(cosines) / len(cosines) > 0.5, (name, d, [round(c, 2) for c in cosines])

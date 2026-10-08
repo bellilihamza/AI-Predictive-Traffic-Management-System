@@ -35,7 +35,7 @@ approaches:
     capacity: 12
   north:
     polygon: [[540, 110], [710, 100], [720, 155], [560, 175]]
-    stop_line: [[560, 175], [720, 155]]
+    stop_line: [[540, 110], [560, 175]]   # downstream (left) edge: north traffic leaves the zone leftwards
     capacity: 12
   east:
     polygon: [[960, 380], [1120, 420], [1060, 620], [870, 540]]
