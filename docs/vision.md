@@ -17,10 +17,11 @@ pip install -r requirements-vision.txt     # ultralytics (YOLO + ByteTrack), Ope
 
 YOLO weights (`yolo11n.pt` by default) are downloaded into `models/vision/` on first use.
 
-**Status.** The pipeline is built and tested. Results on the AI City Challenge data are **not
-available yet**: the data has to be requested from the challenge (licence agreement; research use,
-no redistribution), and the challenge website is blocked by this environment's network policy. Once
-the videos and annotations are in `datasets/external/aicity2020/`, section 6 is the procedure.
+**Status.** The pipeline is built and tested. The AI City Challenge 2021 Track 1 data (Dataset A
+and the 1-minute ground-truth sample) has been obtained, and two of its signalised intersections
+are configured (section 6), but the videos are not in this environment yet: its network policy
+blocks the Google Drive download hosts. **No accuracy result on real video exists yet**; section 6
+lists what will be measured.
 
 ## 1. Modules
 
@@ -62,7 +63,7 @@ states, as if they controlled the junction. Every state carries that shadow phas
 that the controllers run unchanged on camera data; it says nothing about how the real junction
 would behave under them.
 
-## 4. Counting (AI City Challenge 2020, Track 1)
+## 4. Counting (AI City Challenge Track 1, 2020 and 2021 editions)
 
 Track 1 asks for vehicle counts per **movement of interest** (e.g. "from the north arm, turning
 left") and class (car / truck) at fixed cameras, with a region of interest per camera. When a track
@@ -93,21 +94,60 @@ Speed measured so far: ≈ 16–17 processed frames per second for `yolo11n` + B
 frames, CPU only (4 cores), on a clip made from the ultralytics sample photo. `frame_stride` trades
 accuracy for speed.
 
-## 6. With the AI City data (to do)
+## 6. AI City Challenge 2021, Track 1 (Dataset A)
 
-1. Request the data; put videos, ROIs, movements and ground truth under `datasets/external/aicity2020/`.
-2. Pick 2–3 cameras that show a 4-arm intersection; copy `configs/cameras/aicity_template.yaml`, draw
-   the zones, map movements to approaches.
-3. Report counting accuracy, processing speed and failure cases (night, rain, occlusion, distant
-   vehicles) here, including bad results.
-4. Run the shadow controller and the forecaster on the minute rows, stating the domain shift: the
-   forecasting models were trained on SUMO data.
+**Data.** Licensed (research use, no redistribution); kept under `datasets/external/aicity2021/`
+(git-ignored) with the download's own layout: `Dataset_A/cam_N.mp4` (31 videos, 8–15 fps, 1280×960),
+`ROIs/cam_N.txt`, `movement_description/cam_N.txt`, `screen_shot_with_roi_and_movement/cam_N.jpg`,
+`counting_gt_sample/counting_example_cam_5_1min.{mp4,csv}`. Nothing from it is committed.
+
+What the download does and does not contain:
+
+* **Ground truth only for one minute of cam_5**: 96 counted vehicles (clip id 10, 600 frames at
+  10 fps; 93 cars, 3 trucks; 38 on movement 11 and 25 on movement 5, the two through movements of
+  one road, then 13 / 10 / 5 on movements 3 / 4 / 2; movements 6, 8 and 9 do not occur). The
+  full Dataset A ground truth was never released, so every other video can only be checked by eye.
+* **No movement polylines**: movements are drawn as arrows on a screenshot per camera. For the
+  cameras used here they were digitised by hand into the camera YAML (`aicity.movement_lines`) and
+  checked by drawing them over the screenshot
+  (`process_video.py --camera aicity21_cam_5 --reference-image <screenshot>`): the cyan lines follow
+  the official red arrows.
+
+**Cameras configured** (`configs/cameras/`):
+
+| Config | Video | View | Ground truth |
+|---|---|---|---|
+| `aicity21_cam_5_sample` | 1-minute cam_5 clip | four-leg signalised, fisheye | 96 vehicles |
+| `aicity21_cam_5` | cam_5, 30 min, 10 fps | same | none |
+| `aicity21_cam_5_dawn`, `aicity21_cam_5_rain` | 5 min each | same, low light / rain | none |
+| `aicity21_cam_7` | cam_7, 30 min, 8 fps | four-leg signalised, long-range PTZ | none |
+
+The sample, dawn and rain configs inherit the cam_5 geometry (`extends: aicity21_cam_5`). Each
+camera has 12 movements (right turn, through, left turn for each leg; U-turns are not counted) and
+four approach zones with stop lines. **Approach names follow the image, not the compass** (the
+dataset gives no orientation): for cam_5, west = upper-left leg, north = top, east = lower-right,
+south = lower-left. The fisheye image is not undistorted, so speeds are rough.
+
+**Planned evaluation, once the videos are in this environment:**
+
+1. cam_5 sample: per-movement and per-class counts against the 96 ground-truth vehicles (absolute
+   and relative error, segment RMSE), `yolo11n` vs `yolo11s`, frame stride 1 vs 2, CPU frames/s.
+2. cam_5 (full, dawn, rain) and cam_7: no ground truth, so processing speed, counts per movement,
+   per-approach arrivals per minute, annotated frames checked by eye, failure cases.
+3. The shadow controller on these streams (advisory only), and the SUMO-trained forecaster on the
+   minute rows only as an illustration of the domain shift.
+
+Results, including bad ones, will be written here.
 
 ## 7. Tests
 
 * `tests/unit/test_vision.py`: geometry, camera validation, zone mapping on scripted tracks
   (arrivals, stop-line throughput, queue, waiting time, speed), AI City files, movement assignment and
-  accuracy, the camera template.
+  accuracy, the camera template, camera inheritance (`extends`), and the AIC21 camera configs
+  (12 movements, one leg per approach, each digitised line matched to itself).
+* `tests/integration/test_aicity21_data.py`: runs only where the AIC21 files were downloaded
+  (skipped otherwise): the ground-truth sample has 96 vehicles in 600 frames, and (`vision` marker)
+  the full pipeline runs on the sample clip and is scored.
 * `tests/integration/test_vision_video.py` (`vision` marker, skipped without the extras): a synthetic
   video through the whole source (states, shadow signal with a legal phase sequence, minute
   aggregation), frame stride, unreadable videos and missing weights raise, real YOLO detects the bus in

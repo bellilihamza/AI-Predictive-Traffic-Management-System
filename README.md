@@ -104,7 +104,9 @@ inspect each junction.
 **Vision (milestone 4)** (`pip install -r requirements-vision.txt`): recorded video → YOLO →
 ByteTrack → hand-drawn approach zones → the same `TrafficState` (source `CAMERA`), with AI City
 Challenge-style vehicle counting per movement. The real signal in a video is not observed, so a
-controller runs in advisory *shadow mode* on the camera stream. See [`docs/vision.md`](docs/vision.md).
+controller runs in advisory *shadow mode* on the camera stream. Two AI City 2021 Track 1 cameras
+are configured (`configs/cameras/aicity21_*.yaml`); results on those videos are not available yet.
+See [`docs/vision.md`](docs/vision.md).
 
 **Emergency priority (milestone 6)**: ambulances, fire trucks and police vehicles get a proactive
 green corridor. The system predicts each vehicle's arrival at every junction on its route, prepares

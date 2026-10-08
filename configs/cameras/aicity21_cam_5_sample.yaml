@@ -1,0 +1,9 @@
+# The 1-minute cam_5 clip that comes with the only ground truth in the AIC21 Track 1 download
+# (counting_gt_sample/: 95 counted vehicles, clip id 10). Same view as aicity21_cam_5.
+extends: aicity21_cam_5
+name: aicity21_cam_5_sample
+description: "AIC21 Track 1 cam_5, 1-minute ground-truth sample"
+video: datasets/external/aicity2021/counting_gt_sample/counting_example_cam_5_1min.mp4
+aicity:
+  video_id: 10
+  ground_truth: datasets/external/aicity2021/counting_gt_sample/counting_example_cam_5_1min.csv

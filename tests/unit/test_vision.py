@@ -157,3 +157,40 @@ def test_inline_movement_lines_and_aic21_csv_ground_truth(tmp_path):
                   encoding="utf-8")
     assert read_counts(gt) == [(15, 3, 1), (19, 4, 1), (20, 4, 2)]
     assert read_counts(gt, video_id=10) == [(15, 3, 1), (19, 4, 1)]
+
+
+def test_camera_extends_another_camera(tmp_path):
+    from src.vision.camera import load_camera
+
+    (tmp_path / "base.yaml").write_text(
+        "name: base\nvideo: a.mp4\nintersection_id: X\napproaches:\n"
+        "  north: {polygon: [[0, 0], [1, 0], [1, 1]], capacity: 5}\n"
+        "aicity: {video_id: 1, movement_lines: {1: [[0, 0], [1, 1]]}}\n", encoding="utf-8")
+    (tmp_path / "clip.yaml").write_text(
+        "extends: base.yaml\nvideo: b.mp4\naicity: {video_id: 7}\n", encoding="utf-8")
+    cam = load_camera(tmp_path / "clip.yaml")
+    assert cam.name == "clip" and cam.video.name == "b.mp4" and cam.intersection_id == "X"
+    assert cam.aicity.video_id == 7 and cam.aicity.movement_lines[1] == ((0.0, 0.0), (1.0, 1.0))
+    (tmp_path / "loop.yaml").write_text("extends: loop.yaml\n", encoding="utf-8")
+    with pytest.raises(ConfigurationError):
+        load_camera(tmp_path / "loop.yaml")
+
+
+@pytest.mark.parametrize("name", ["aicity21_cam_5", "aicity21_cam_5_sample", "aicity21_cam_5_dawn",
+                                  "aicity21_cam_5_rain", "aicity21_cam_7"])
+def test_aic21_camera_configs(name):
+    """Hand-digitised AIC21 cameras: 12 movements (right / through / left per leg), all in the 1280x960 image."""
+    from src.vision.aicity import camera_movements
+    from src.vision.camera import load_camera
+
+    cam = load_camera(name)
+    assert cam.name == name and len(cam.observed) == 4 and "licensed" in cam.data_label
+    lines = camera_movements(cam.aicity)
+    assert sorted(lines) == list(range(1, 13)) == sorted(cam.aicity.movement_approach)
+    assert all(0 <= x <= 1280 and 0 <= y <= 960 for line in lines.values() for x, y in line)
+    # three movements per leg, each leg one approach, four different approaches
+    legs = [{cam.aicity.movement_approach[m] for m in range(first, first + 3)} for first in (1, 4, 7, 10)]
+    assert all(len(leg) == 1 for leg in legs) and len(set.union(*legs)) == 4
+    # the lines are distinct enough that a vehicle driving exactly along one is matched to it
+    for movement, line in lines.items():
+        assert assign_movement(line, lines) == movement, (name, movement)

@@ -1,0 +1,7 @@
+# cam_5 at dawn (5 min, 3 000 frames). Same view as aicity21_cam_5; no ground truth.
+extends: aicity21_cam_5
+name: aicity21_cam_5_dawn
+description: "AIC21 Track 1 cam_5 at dawn"
+video: datasets/external/aicity2021/Dataset_A/cam_5_dawn.mp4
+aicity:
+  video_id: 12                      # list_video_id.txt

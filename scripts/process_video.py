@@ -3,6 +3,8 @@
 Usage:
     # check the camera's zones on the first frame (writes reference.png, no detection)
     python scripts/process_video.py --camera aicity_cam_1 --reference-frame
+    # same, drawn on an image of the same view (e.g. the dataset's screenshot) instead of the video
+    python scripts/process_video.py --camera aicity21_cam_5 --reference-image <screenshot.jpg>
     # full run: per-second states, minute rows, shadow-controller actions, AI City counts
     python scripts/process_video.py --camera aicity_cam_1 --controller adaptive --annotate
     python scripts/process_video.py --camera aicity_cam_1 --max-seconds 120 --store
@@ -43,6 +45,7 @@ from src.vision.video_processor import ShadowSignal, VideoReader, VideoTrafficSo
 SHADOW_NOTE = "shadow control is advisory only: the real signal in the video was not observed or controlled"
 DIRECTION_BGR = {Direction.NORTH: (214, 120, 42), Direction.SOUTH: (52, 104, 235),
                  Direction.EAST: (122, 175, 27), Direction.WEST: (0, 161, 237)}   # series-1..4 of the dashboard
+MOVEMENT_BGR = (255, 255, 0)   # cyan: stands out from the red arrows of the AI City screenshots
 
 
 def draw_zones(frame, camera: CameraConfig, movements=None) -> None:
@@ -58,16 +61,21 @@ def draw_zones(frame, camera: CameraConfig, movements=None) -> None:
             cv2.line(frame, a, b, (255, 255, 255), 2)
     for movement, line in (movements or {}).items():
         pts = np.array(line, dtype=np.int32)
-        cv2.polylines(frame, [pts], False, (200, 200, 200), 1)
-        cv2.arrowedLine(frame, tuple(pts[-2]), tuple(pts[-1]), (200, 200, 200), 1, tipLength=0.3)
-        cv2.putText(frame, f"m{movement}", tuple(pts[-1]), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
+        cv2.polylines(frame, [pts], False, MOVEMENT_BGR, 2)
+        cv2.arrowedLine(frame, tuple(pts[-2]), tuple(pts[-1]), MOVEMENT_BGR, 2, tipLength=0.3)
+        cv2.putText(frame, f"m{movement}", tuple(pts[-1]), cv2.FONT_HERSHEY_SIMPLEX, 0.6, MOVEMENT_BGR, 2)
 
 
-def reference_frame(camera: CameraConfig, out: Path, movements=None) -> Path:
+def reference_frame(camera: CameraConfig, out: Path, movements=None, image: Path | None = None) -> Path:
     import cv2
 
-    reader = VideoReader(camera.video, camera.fps)
-    _, _, frame = next(reader.frames())
+    if image is not None:
+        frame = cv2.imread(str(image))
+        if frame is None:
+            raise SystemExit(f"Cannot read image {image}")
+    else:
+        reader = VideoReader(camera.video, camera.fps)
+        _, _, frame = next(reader.frames())
     draw_zones(frame, camera, movements)
     path = out / "reference.png"
     cv2.imwrite(str(path), frame)
@@ -103,6 +111,8 @@ def main() -> None:
     parser.add_argument("--camera", required=True, help="name in configs/cameras/ or path to a camera YAML")
     parser.add_argument("--controller", default="adaptive", help="shadow controller: fixed | adaptive")
     parser.add_argument("--reference-frame", action="store_true", help="only draw the zones on the first frame")
+    parser.add_argument("--reference-image", type=Path, default=None,
+                        help="like --reference-frame, but draw on this image of the same view")
     parser.add_argument("--annotate", action="store_true", help="also write annotated.mp4")
     parser.add_argument("--max-seconds", type=float, default=None, help="stop after this much video")
     parser.add_argument("--store", action="store_true", help="store minute rows in datasets/traffic_camera.db")
@@ -117,8 +127,9 @@ def main() -> None:
     out = cfg.paths.experiments_dir / "vision" / run_id
     out.mkdir(parents=True, exist_ok=True)
 
-    if args.reference_frame:
-        print(f"Zones drawn on the first frame: {reference_frame(camera, out, movements)}")
+    if args.reference_frame or args.reference_image:
+        path = reference_frame(camera, out, movements, args.reference_image)
+        print(f"Zones drawn on {args.reference_image or 'the first frame'}: {path}")
         return
 
     from src.vision.tracker import YoloTracker

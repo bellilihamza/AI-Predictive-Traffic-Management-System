@@ -1,4 +1,6 @@
 # Camera template for the AI City Challenge 2020, Track 1 (vehicle counting by movement).
+# For the 2021 edition (same task and formats, but movements only as screenshots) see
+# aicity21_cam_5.yaml: movement polylines digitised by hand under aicity.movement_lines.
 #
 # The dataset is licensed (request it on the challenge website; research use, no redistribution).
 # Put the files under datasets/external/aicity2020/ (git-ignored) and copy this file to

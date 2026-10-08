@@ -21,7 +21,7 @@
 | 1 | SUMO intersection + TraCI + `TrafficState` + fixed & adaptive controllers + safety layer + metrics | **COMPLETE** |
 | 2 | Webster-tuned fixed baseline + synthetic history (SQLite) + prediction models + predictive controller | **COMPLETE** |
 | 3 | PPO controllers `rl` and `rl_pred` behind the safety layer + comparison | **COMPLETE** |
-| 4 | YOLO + ByteTrack → approach zones → `TrafficState` from recorded video | **PARTIAL** — pipeline built and tested; evaluation on AI City Challenge data waiting for the data |
+| 4 | YOLO + ByteTrack → approach zones → `TrafficState` from recorded video | **PARTIAL** — pipeline built and tested; AI City 2021 Track 1 data obtained, cam_5 (with the 96-vehicle ground-truth sample) and cam_7 configured; evaluation on the videos not done yet (their download is blocked by this environment's network policy) |
 | 5 | Dashboard + API; 2×2 multi-intersection grid with coordination and neighbour features | **PARTIAL** — dashboard, API and grid complete; LSTM/GRU prediction and multi-agent RL not started |
 | 6 | Emergency vehicle priority & green corridor (section 99) | **COMPLETE in simulation** — see below |
 

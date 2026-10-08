@@ -116,11 +116,39 @@ def parse_camera(raw: Mapping[str, Any], name: str) -> CameraConfig:
         raise ConfigurationError(f"Invalid camera config {name}: {exc}") from exc
 
 
-def load_camera(name_or_path: str | Path, vision: VisionConfig | None = None) -> CameraConfig:
-    """Camera by name (configs/cameras/<name>.yaml) or by path to a YAML file."""
+def _merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for key, value in override.items():
+        out[key] = _merge(out[key], value) if isinstance(value, Mapping) and isinstance(out.get(key), Mapping) else value
+    return out
+
+
+def _camera_path(name_or_path: str | Path, vision: VisionConfig | None) -> Path:
     path = Path(name_or_path)
     if not path.suffix:
         path = (vision or VisionConfig()).cameras_dir / f"{name_or_path}.yaml"
     if not path.is_file():
         raise ConfigurationError(f"Camera config not found: {path}")
-    return parse_camera(yaml.safe_load(path.read_text(encoding="utf-8")) or {}, path.stem)
+    return path
+
+
+def _load_raw(path: Path, vision: VisionConfig | None, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
+    """YAML of a camera; ``extends: <camera>`` starts from another camera's config (same view, other video)."""
+    if path in seen:
+        raise ConfigurationError(f"Camera config {path} extends itself")
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    base = raw.pop("extends", None)
+    if base is None:
+        return raw
+    base_path = Path(base)
+    if base_path.suffix and not base_path.is_absolute():
+        base_path = path.parent / base_path   # a file next to this one; a bare name is looked up in cameras_dir
+    inherited = _load_raw(_camera_path(base_path, vision), vision, (*seen, path))
+    inherited.pop("name", None)   # a derived camera is named after its own file unless it sets a name
+    return _merge(inherited, raw)
+
+
+def load_camera(name_or_path: str | Path, vision: VisionConfig | None = None) -> CameraConfig:
+    """Camera by name (configs/cameras/<name>.yaml) or by path to a YAML file."""
+    path = _camera_path(name_or_path, vision)
+    return parse_camera(_load_raw(path, vision), path.stem)
