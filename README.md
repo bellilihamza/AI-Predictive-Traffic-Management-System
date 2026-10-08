@@ -4,7 +4,7 @@ An AI traffic-light system that learns historical traffic patterns, predicts
 congestion and adjusts signal timing proactively, within safety and fairness
 constraints. The full specification is in [`PROJECT_SPEC.md`](PROJECT_SPEC.md).
 
-The project is built in milestones (spec §88–92). **Current status: milestones 1–3 complete, plus the dashboard, API and multi-intersection network from milestone 5.**
+The project is built in milestones (spec §0, §88–92a). **Current status: milestones 1–3 and 6 (emergency priority, in simulation) complete; milestones 4 and 5 partly done.**
 
 | Milestone | Content | Status |
 |---|---|---|
@@ -13,6 +13,7 @@ The project is built in milestones (spec §88–92). **Current status: milestone
 | 3 | PPO controllers (`rl`, `rl_pred`) behind the safety layer + comparison | ✅ done |
 | 4 | YOLO + tracking → `TrafficState` from video | pipeline built and tested; evaluation on AI City data waiting for data access |
 | 5 | Dashboard + API ✅ · 2×2 multi-intersection grid with coordination and neighbour features ✅ · advanced prediction (LSTM/GRU), multi-agent RL: not started | partly done |
+| 6 | Emergency vehicle priority & green corridors (ambulance, fire truck, police) through the safety layer, single intersection and grid | ✅ done in simulation (emergency-aware RL and camera detection: not done) |
 
 ## Quick start
 
@@ -105,14 +106,31 @@ ByteTrack → hand-drawn approach zones → the same `TrafficState` (source `CAM
 Challenge-style vehicle counting per movement. The real signal in a video is not observed, so a
 controller runs in advisory *shadow mode* on the camera stream. See [`docs/vision.md`](docs/vision.md).
 
+**Emergency priority (milestone 6)**: ambulances, fire trucks and police vehicles get a proactive
+green corridor. The system predicts each vehicle's arrival at every junction on its route, prepares
+them before it arrives (A → B → D on the grid), requests changes only through the existing safety
+layer (yellow and all-red always kept), releases priority when the vehicle has passed and lets the
+normal controller recover the held queues. It wraps every controller, fixed to RL. In paired
+experiments emergency delay falls from 8–24 s to 1–7 s in most scenarios, at a cost for normal
+traffic between −4 % and +8 % average wait. See [`docs/emergency.md`](docs/emergency.md) and
+[`docs/experiments.md`](docs/experiments.md) §6.
+
+```powershell
+python scripts/generate_scenarios.py --emergency
+python -m src.simulation.scenario_runner --controller predictive --scenario ambulance_single --gui
+python scripts/evaluate_emergency.py --controllers predictive adaptive --seeds 5
+```
+
 ![Live dashboard](docs/screenshots/live.png)
 
 ![Network view](docs/screenshots/network.png)
 
+![Emergency green corridor](docs/screenshots/emergency.png)
+
 ## Repository layout
 
 ```text
-configs/            default.yaml (all parameters), scenarios.yaml (synthetic demand), networks/grid.yaml
+configs/            default.yaml (all parameters), scenarios.yaml (synthetic demand), networks/grid.yaml, emergency.yaml
 sumo/               networks/, traffic_lights/, scenarios/ (*.rou.xml), configurations/ (*.sumocfg)
 backend/            FastAPI app: live simulation service, REST + WebSocket API (docs/api.md)
 frontend/           Next.js + TypeScript + Tailwind + Recharts dashboard
@@ -122,6 +140,7 @@ src/traffic/        TrafficState, feature maths, per-step metrics, minute aggreg
 src/simulation/     SUMO client (traci/libsumo), TraCI adapter, session/runner, demand (+ network OD demand), history
 src/control/        controller interface, safety layer, fixed / Webster / coordinated, adaptive, predictive controllers
 src/control/rl/     RL observation/reward, gymnasium environment, PPO training, RLController
+src/emergency/      emergency vehicle model and EmergencyPriorityManager (green corridors)
 src/vision/         video -> YOLO + ByteTrack -> approach zones -> TrafficState (optional extras)
 src/database/       SQLAlchemy models and repository (SQLite by default)
 src/prediction/     features, models, training, evaluation, model registry, online predictor
@@ -130,7 +149,7 @@ models/prediction/  trained model metadata and reports (binaries git-ignored, re
 models/rl/          trained PPO policies (small, committed) with metadata and learning curves
 tests/              unit/, integration/ (TraCI), simulation/ (end-to-end)
 experiments/        run outputs (per-run folders git-ignored) and comparison summaries
-docs/               architecture, setup, ai, rl, experiments, api, vision (+ screenshots)
+docs/               architecture, setup, ai, rl, experiments, api, vision, emergency (+ screenshots)
 ```
 
 ## Data and claims

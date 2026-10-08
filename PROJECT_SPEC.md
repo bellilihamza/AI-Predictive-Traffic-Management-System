@@ -10,6 +10,43 @@
 
 ---
 
+# 0. Current Implementation Status
+
+> Updated with every milestone. "Done" means implemented, tested and documented in this
+> repository; "not done" items are not implemented. All results are from SUMO simulations with
+> synthetic demand.
+
+| Milestone | Content | Status |
+|---|---|---|
+| 1 | SUMO intersection + TraCI + `TrafficState` + fixed & adaptive controllers + safety layer + metrics | **COMPLETE** |
+| 2 | Webster-tuned fixed baseline + synthetic history (SQLite) + prediction models + predictive controller | **COMPLETE** |
+| 3 | PPO controllers `rl` and `rl_pred` behind the safety layer + comparison | **COMPLETE** |
+| 4 | YOLO + ByteTrack → approach zones → `TrafficState` from recorded video | **PARTIAL** — pipeline built and tested; evaluation on AI City Challenge data waiting for the data |
+| 5 | Dashboard + API; 2×2 multi-intersection grid with coordination and neighbour features | **PARTIAL** — dashboard, API and grid complete; LSTM/GRU prediction and multi-agent RL not started |
+| 6 | Emergency vehicle priority & green corridor (section 99) | **COMPLETE in simulation** — see below |
+
+Milestone 6 in detail:
+
+| Item | Status |
+|---|---|
+| Ambulance, fire truck, police simulated in SUMO (dedicated vTypes, 9 scenarios incl. the 2×2 grid) | done |
+| Generic `EmergencyVehicle` model, configurable priority levels, registration / tracking | done |
+| Route identification, upcoming junctions, ETA per junction | done (from SUMO / TraCI) |
+| Green corridor planning and state machine (DETECTED … COMPLETED / CANCELLED) | done |
+| Priority activation through the existing safety layer; release after passing; recovery | done |
+| Multiple vehicles and conflict resolution (logged) | done |
+| Works with fixed, Webster, coordinated, adaptive, predictive, RL and RL + prediction | done |
+| Emergency and normal-traffic metrics, recovery, experiments A–J (paired seeds) | done (`docs/experiments.md` §6) |
+| Database tables, API endpoints, dashboard panel / event log / corridor overlay / dispatch | done |
+| Emergency-aware RL (observation / reward with emergency information) | **not done** (future work) |
+| Detection of emergency vehicles from camera video | **not done** — interface only (`EmergencyVehicleObservation`); COCO YOLO has no such classes |
+| Real GPS / V2X input, hardware integration | **not done** |
+
+Documentation: `README.md`, `docs/architecture.md`, `docs/ai.md`, `docs/rl.md`, `docs/vision.md`,
+`docs/emergency.md`, `docs/experiments.md`, `docs/api.md`.
+
+---
+
 # 1. Project Overview
 
 ## 1.1 Project name
@@ -3027,6 +3064,35 @@ This produces the complete demonstrable project.
 
 ---
 
+# 92a. Sixth Milestone — Emergency Vehicle Priority & Green Corridor
+
+Add:
+
+```text
+Emergency vehicles (ambulance, fire truck, police)
++
+Route- and ETA-aware priority
++
+Green corridor over several intersections
++
+Safety-layer integration
++
+Recovery of normal traffic
++
+Evaluation (emergency AND normal traffic)
+```
+
+The visible success should be:
+
+> An ambulance approaching the 2×2 grid is detected, its route A → B → D is planned, B and D are
+> prepared before it reaches A, every junction turns green for it through yellow and all-red, and
+> normal control resumes and serves the held queues after it has passed.
+
+Implemented in this repository; design and results in section 99, `docs/emergency.md` and
+`docs/experiments.md` §6.
+
+---
+
 # 93. Final Project Philosophy
 
 The project is NOT simply:
@@ -3167,7 +3233,8 @@ Possible future extensions:
 - Weather-aware prediction.
 - Accident/event detection.
 - Public transport priority.
-- Emergency vehicle priority.
+- Emergency vehicle priority from real inputs (V2X, dispatch centre, camera classifier) and
+  emergency-aware RL; the simulated priority layer exists (section 99).
 - Pedestrian-aware control.
 - Advanced spatio-temporal models.
 - Graph Neural Networks.
@@ -3233,3 +3300,70 @@ IMPROVE the controller
 **Core principle:**
 
 > **Predict first. Control intelligently. Measure objectively.**
+
+---
+
+# 99. Emergency Vehicle Priority & Green Corridor
+
+## 99.1 Why
+
+Normal optimisation (fixed, adaptive, predictive, RL) minimises the delay of all vehicles. An
+ambulance, fire truck or police vehicle needs the opposite trade-off for a short time: its delay
+matters far more than a few seconds for everyone else. The system therefore adds an **emergency
+priority layer** that, like the rest of the project, acts on predictions: it uses the vehicle's
+route and speed to predict its arrival at every junction ahead and prepares them before it arrives.
+
+## 99.2 Architecture
+
+```text
+NORMAL TRAFFIC
+      ↓
+Prediction + Adaptive / Predictive / RL control ──► normal ControlDecision
+      │                                                   │
+      ├── no emergency ──────────────────────────────────┤ (decision unchanged)
+      │                                                   │
+      └── emergency detected                              │
+              ↓                                           │
+      EmergencyPriorityManager                            │
+      (route, ETA per junction, corridor state,  ─────────┤ (emergency KEEP / SWITCH replaces it
+       conflicts, release, recovery)                      │  at the affected junction only)
+                                                          ▼
+                                                    Safety Layer  (min green, yellow, all-red,
+                                                          ↓        legal transitions — authoritative)
+                                                    Traffic lights
+                                                          ↓
+                                                    Traffic flow → TrafficState (feedback)
+```
+
+* One generic `EmergencyVehicle` abstraction; ambulance, fire truck and police differ only by a
+  configurable priority level (no per-type controllers).
+* `EmergencyPriorityManager.arbitrate(junction, state, normal_decision)` is the only coupling point:
+  it returns the normal decision unchanged when no emergency vehicle is relevant (runs without
+  emergency vehicles are byte-identical with the layer on or off), otherwise a KEEP (hold the green
+  the vehicle needs) or a SWITCH (request it early enough, i.e. ETA ≤ lead time + remaining minimum
+  green).
+* The safety layer stays authoritative: it may delay priority but nothing bypasses yellow, all-red,
+  minimum green or the transition rules. Its single extension is a capped longer green
+  (`priority_max_green`, 90 s instead of 60 s) while a green is held for an approaching vehicle.
+* Green corridor: every junction on the route is PLANNED → PREPARING (ETA within 60 s) → ACTIVE →
+  PASSED; downstream junctions are prepared when the vehicle is still upstream.
+* Several vehicles: score = priority / (1 + ETA / 30 s); same-direction vehicles are served
+  together, conflicting ones in score order, a junction already given to one vehicle keeps it until
+  it passes, and every conflict decision is logged.
+* Recovery: priority is released at each junction as soon as the vehicle has passed; the queue held
+  red is measured, served once if it waited too long, and the normal (predictive / adaptive / RL)
+  controller resumes — no hard reset.
+* Prediction: forecasts and the predictive controller keep running; emergency priority overrides
+  them only at the affected junction and only during the approach.
+* RL: policies run unchanged behind the layer (RL → manager → safety layer → SUMO); emergency-aware
+  RL training is future work.
+
+## 99.3 Evaluation
+
+Every scenario is run with paired seeds with priority off and on, and the report separates
+emergency-vehicle metrics (travel time, delay, stops at junctions, corridor success, ETA error) from
+normal-traffic metrics (wait, queue, travel time, throughput, maximum wait, fairness, recovery).
+Results: `docs/experiments.md` §6 — e.g. on the grid the ambulance's delay falls from 23.6 s to 7.3 s
+and it no longer stops at any junction, at a cost of about +1.6 % average wait for normal traffic;
+the cost reaches +7.6 % in the evening peak.
+

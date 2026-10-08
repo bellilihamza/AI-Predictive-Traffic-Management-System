@@ -216,6 +216,23 @@ recorded video ─► YoloTracker (YOLO + ByteTrack) ─► ZoneMapper ─► Tr
 `TrafficState`s, so controllers, `MinuteAggregator` and storage are reused unchanged. Details,
 definitions and the shadow mode: `docs/vision.md`.
 
+## Emergency priority (milestone 6)
+
+```text
+controller.decide ─► EmergencyPriorityManager.arbitrate ─► SafetyLayer.update ─► SUMO
+                            ▲
+SumoEmergencySource ─► EmergencyVehicleObservation (route, junctions ahead, distances, speed)
+```
+
+`src/emergency/` holds the source-agnostic model (`EmergencyVehicle`, `GreenCorridor`, events) and
+the `EmergencyPriorityManager`, which tracks vehicles, predicts their arrival at every junction on
+their route, and per junction either passes the controller's decision through unchanged or replaces
+it with a KEEP / SWITCH proposal. The `SafetyLayer` stays authoritative (one bounded extension:
+`priority_max_green` while a green is held for a vehicle). `SimulationSession` calls the manager for
+every controller and network, so batch runs and the live dashboard share it. Details:
+`docs/emergency.md`.
+
 ## Not in this milestone
 
-Live cameras, a dashboard video view and multi-agent RL on the network.
+Live cameras, a dashboard video view, multi-agent RL on the network, emergency-aware RL training and
+camera-based emergency-vehicle detection.

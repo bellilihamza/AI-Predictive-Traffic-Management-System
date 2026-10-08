@@ -15,3 +15,9 @@ These per-run folders are git-ignored. `scripts/compare_controllers.py` writes
 `experiments/comparison/<timestamp>/` (`runs.csv`, `summary.csv`, `summary.md`), which are committed.
 
 All data is **synthetic / simulated** (SUMO).
+
+Emergency priority (milestone 6): runs with emergency vehicles also write `emergency.json`
+(vehicles, corridors, events, priority windows, metrics) and `emergency_events.csv`.
+`scripts/evaluate_emergency.py` writes `experiments/emergency/<timestamp>/` (`runs.csv`,
+`summary.md`, `config.json` committed; per-run folders git-ignored).
+

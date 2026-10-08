@@ -398,6 +398,77 @@ before it (well under one vehicle per approach), so they are not evidence for an
 * Not tried: predictive weights tuned on the grid's validation week, coordination of the sensing
   controllers (e.g. passing upstream releases as a pressure term), multi-agent RL, longer links.
 
+## 6. Milestone 6: emergency vehicle priority and green corridors
+
+Design: `docs/emergency.md`. Every experiment runs each seed twice with the same demand and SUMO
+seed: **priority OFF** (the emergency vehicle drives through normal control; it is tracked, no
+decision changes) and **priority ON**. 5 seeds, 1800 s of demand per run (vehicles depart at
+600 s), same models as sections 3 and 5 (`random_forest_v1`, `random_forest_grid_v1`).
+`python scripts/evaluate_emergency.py --controllers predictive adaptive rl --seeds 5` →
+`experiments/emergency/20261007-235240/` (`summary.md` has every metric with paired
+differences and "runs better / worse").
+
+Emergency-vehicle metrics: travel time; delay = SUMO `timeLoss` (time lost against driving the
+route at its desired speed); stops at signalised junctions (speed < 0.5 m/s within 100 m of the
+next stop line); corridor success = share of planned junctions passed without such a stop.
+Normal traffic excludes emergency vehicles; "window" = normal vehicles departing in the 5 minutes
+after the emergency departure.
+
+### 6.1 Predictive vs predictive + emergency priority (mean of 5 seeds)
+
+| Exp. | Scenario | EV travel time (s) | EV delay (s) | EV junction stops | Corridor success | Normal avg wait, whole run (s) | Normal avg wait, 5-min window (s) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A | normal, **no** emergency vehicle | – | – | – | – | 4.12 → 4.12 (identical) | 4.32 → 4.32 |
+| B | ambulance, normal traffic | 44.6 → **37.8** | 8.5 → **1.4** | 0.8 → **0.0** | 0.40 → **1.00** | 4.04 → 4.00 (−1.0 %) | 4.28 → 4.40 (+2.8 %) |
+| C | fire truck, morning peak | 55.0 → **42.2** | 15.9 → **3.1** | 1.0 → **0.2** | 0.40 → **0.80** | 6.26 → 6.45 (+3.1 %) | 6.12 → 6.84 (+11.8 %) |
+| D | police, congestion (evening peak) | 52.2 → **46.8** | 16.1 → **10.6** | 1.0 → **0.6** | 0.20 → **0.40** | 11.33 → 11.42 (+0.8 %) | 11.66 → 10.81 (−7.3 %) |
+| E | ambulance, severe congestion | 50.0 → **37.2** | 14.1 → **1.1** | 0.8 → **0.0** | 0.20 → **1.00** | 38.05 → 37.78 (−0.7 %) | 35.79 → 32.78 (−8.4 %) |
+| F | ambulance + fire truck, conflicting | 49.3 → **43.8** | 11.7 → **6.0** | 1.6 → **1.0** | 0.30 → **0.50** | 4.12 → 3.97 (−3.8 %) | 4.49 → 4.38 (−2.3 %) |
+| G | ambulance across the grid A → B → D | 95.4 → **79.2** | 23.6 → **7.3** | 1.4 → **0.0** | 0.53 → **1.00** | 9.55 → 9.71 (+1.6 %) | 9.54 → 10.03 (+5.2 %) |
+| H | ambulance from the light approach, morning peak | 41.4 → 37.0 | 5.3 → 0.7 | 0.4 → 0.0 | 0.60 → 1.00 | 6.15 → 6.19 (+0.6 %) | 5.98 → 6.24 (+4.4 %) |
+| I | ambulance N → S, evening peak | 57.0 → 40.2 | 20.9 → 3.8 | 1.2 → 0.0 | 0.00 → 1.00 | 10.37 → 11.15 (**+7.6 %**, 5/5 seeds worse) | 10.81 → 11.89 (+10.0 %) |
+| J | ambulance + police on the grid (meet at B, D) | 84.2 → 75.1 | 21.1 → 12.0 | 2.8 → 1.2 | 0.44 → 0.80 | 9.55 → 9.72 (+1.8 %) | 9.44 → 10.23 (+8.4 %) |
+
+Adaptive and RL behind the same layer (whole-run normal wait change in brackets):
+
+| Exp. | Adaptive: EV travel time, junction stops | RL (`ppo_v2`): EV travel time, junction stops |
+|---|---|---|
+| B | 45.4 → 37.0, 0.6 → 0.0 (+0.4 %) | 42.2 → 37.0, 0.4 → 0.0 (+1.6 %) |
+| C | 59.4 → 42.2, 1.2 → 0.2 (+0.4 %) | 61.6 → 43.6, 1.4 → 0.2 (−1.2 %) |
+| D | 62.2 → 50.0, 1.8 → 1.0 (−0.9 %) | 59.8 → 45.2, 1.2 → 0.6 (+4.9 %) |
+| E | 48.4 → 40.6, 0.6 → 0.4 (+1.2 %) | 52.6 → 38.8, 1.2 → 0.2 (+3.3 %) |
+| F | 44.4 → 42.9, 1.0 → 1.0 (+1.5 %) | 44.1 → 43.5, 1.0 → 1.0 (+0.0 %) |
+| G | 105.8 → 79.0, 1.8 → 0.0 (+0.6 %) | – (policies are single-intersection) |
+| I | 55.6 → 39.6, 1.2 → 0.0 (+2.0 %) | 46.8 → 40.8, 1.0 → 0.0 (+5.7 %) |
+
+Recovery (priority ON): priority was in force 17–27 s per run on the single intersection (≈ 65 s in
+total over the three grid junctions, ≈ 90 s with two vehicles in J); the queue held red returned to
+its level at the start of the priority on average 2–10 s after release (adaptive in E: 19 s). The
+exception is RL in severe congestion (E): 269 s on average.
+
+### 6.2 What this shows
+
+* **No emergency vehicle, no change.** Experiment A is identical with the layer on or off for all
+  three controllers (also checked byte-for-byte in the test suite).
+* **Emergency vehicles gain clearly.** With priority the vehicle's delay drops to about 1–4 s in
+  most single-junction cases and its stops at lights disappear; across the grid (G) the ambulance
+  saves 16 s (adaptive: 27 s) and passes all three junctions without stopping in every seed. The
+  same holds for adaptive and RL, because the layer wraps whatever the controller proposes.
+* **Where it does not fully work.** In congestion (D) the police vehicle still stops in 3 of 5
+  seeds: the switch comes early enough, but the queue in front of it on its own approach takes
+  longer to discharge than the 15 s lead. With two conflicting vehicles at the same moment (F)
+  one of them has to wait — by design; the conflict is resolved by score and logged. Two vehicles
+  meeting on the grid (J) still cost 1.2 junction stops.
+* **Cost for normal traffic is small but not zero.** Whole-run waits change by −4 % to +3 % in
+  most experiments, but up to **+7.6 %** (I, evening peak, every seed worse) and +5.7 % (RL in I);
+  in the 5-minute window after the emergency departure the cost reaches +8 % to +12 % in peak
+  traffic (C, I, J). Maximum waits of normal vehicles rise by a few seconds in most experiments.
+  In severe congestion (E) the window wait even falls, because the corridor's long green also
+  serves the heavy north-south flow.
+* These are 5 seeds of one emergency vehicle per run on synthetic demand; differences of a few
+  percent in normal traffic are within seed-to-seed variation unless the better / worse counts in
+  `summary.md` are one-sided (as in I).
+
 ## Limitations
 
 * 3 seeds per scenario (sections 1–2), 7 days per split (sections 3–4), one training seed per RL policy; no confidence intervals or significance tests yet.
@@ -405,5 +476,7 @@ before it (well under one vehicle per approach), so they are not evidence for an
 * Synthetic demand: stationary rates inside each window (sections 1–2), smooth calendar profiles with independent noise (section 3).
 * The history used to train the models was collected under the adaptive controller (on both networks).
 * Predictive and adaptive weights were not re-tuned for the grid; one incident in the grid test week.
+* Section 6: emergency vehicles have perfect position/route knowledge from SUMO, no `bluelight` device
+  (they obey red lights), and a single lead time (15 s) for every traffic level.
 * Adaptive weights are not tuned. The 30/30 fixed plan of section 1 is untuned; section 2 adds a Webster-tuned baseline.
 * SUMO is a simulation and does not perfectly represent real driver behaviour.

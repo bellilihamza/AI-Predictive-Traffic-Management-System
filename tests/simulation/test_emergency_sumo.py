@@ -105,3 +105,26 @@ def test_rl_controller_works_under_the_emergency_layer(tmp_path):
     r = _run("ambulance_single", controller="rl", tmp_path=tmp_path)
     assert r.metrics["priority_windows"] >= 1
     validate_sequence(_phases(r, "I01"))
+
+
+@pytest.mark.parametrize("controller,scenario,network", [
+    ("fixed", "ambulance_single", "single"),
+    ("fixed_tuned", "firetruck_single", "single"),
+    ("fixed_coordinated", "emergency_multi_intersection", "grid"),
+])
+def test_every_fixed_time_controller_works_under_the_emergency_layer(tmp_path, controller, scenario, network):
+    r = _run(scenario, controller=controller, network=network, tmp_path=tmp_path)
+    assert r.metrics["priority_windows"] >= 1
+    assert {v["corridor"]["state"] for v in r.emergency["vehicles"]} == {"COMPLETED"}
+    for junction in ({"I01"} if network == "single" else set("ABCD")):
+        validate_sequence(_phases(r, junction))
+
+
+@pytest.mark.rl
+def test_rl_with_prediction_works_under_the_emergency_layer(tmp_path):
+    cfg = load_config(env={})
+    if not any(cfg.rl.models_dir.glob("ppo_pred_v*/model.zip")):
+        pytest.skip("no trained PPO+prediction policy in models/rl")
+    r = _run("ambulance_single", controller="rl_pred", tmp_path=tmp_path)
+    assert r.metrics["priority_windows"] >= 1
+    validate_sequence(_phases(r, "I01"))

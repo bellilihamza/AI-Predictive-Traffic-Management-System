@@ -23,6 +23,8 @@ API only reads snapshots and posts requests that the thread applies between step
 * **Start** a named scenario or a synthetic day, optionally from a clock time (`start_time`), at a
   given speed (simulated seconds per wall second, `0` = as fast as possible), on a network
   (`network`: `single` by default, or `grid`). `gui: true` also opens sumo-gui (local machine only).
+  Emergency scenarios (`configs/emergency.yaml`) are listed with `"emergency": true`;
+  `emergency_priority: false` runs without priority (vehicles are still tracked).
 * **Switch controller** while running: the new controller takes over at the next step; the
   `SafetyLayer` and its phase timers are kept, so a switch cannot shorten a green below the minimum or
   skip yellow / all-red (tested in `tests/simulation/test_end_to_end.py`).
@@ -48,6 +50,10 @@ API only reads snapshots and posts requests that the thread applies between step
 | GET | `/api/predictions` | latest forecast and congestion alerts |
 | GET | `/api/signals` | current phase, explained decision, recent explained signal changes |
 | GET | `/api/metrics` | running metrics of the live run |
+| GET | `/api/emergency/active` | emergency vehicles with an unfinished green corridor in the live run |
+| GET | `/api/emergency/vehicles`, `/api/emergency/corridors`, `/api/emergency/events?limit=` | all emergency vehicles, corridors (junction plans and states) and the event log of the live run |
+| GET | `/api/emergency/{vehicle_id}` | one vehicle with its corridor and events |
+| POST | `/api/emergency/register` | `{"type", "origin", "destination"}`: dispatch an emergency vehicle into the running simulation (it is then detected and prioritised like any other; no endpoint sets a signal) |
 | GET | `/api/experiments` | day evaluations (`experiments/day_evaluation/*/runs.csv`) and scenario comparisons |
 | GET | `/api/models` | prediction and RL model metadata |
 | WS | `/ws/live` | `status` message on connect and when a run ends; `snapshot` messages (≤ 10/s) |
@@ -85,6 +91,9 @@ per junction, `intersection_id`, `controller`, `directions`, `signal`, `decision
 `intersection_id`, `metrics` sum queues over junctions (plus `avg_queue_<id>`), and
 `/api/traffic/recent` keys are prefixed with the junction (`"C.north_queue"`, `"C.total_queue"`).
 
+Every snapshot also carries `emergency` (vehicles with their corridors, the newest events with clock
+times, `priority_enabled`) and, per junction, `emergency_status` (vehicle, state, ETA, movement, reason).
+
 ## Explanations and alerts
 
 * `src/control/explain.py` turns each controller's decision reason into a sentence plus facts
@@ -101,13 +110,16 @@ per junction, `intersection_id`, `controller`, `directions`, `signal`, `decision
   explanation feed, running metrics, per-approach cards, queue chart, forecast table. With the
   **network** selector set to `2×2 grid`, a network diagram (every junction's signal per approach,
   queues, vehicles on each link) and a junction table come first; clicking a junction shows all the
-  panels above for that junction. RL controllers are listed as unavailable on the grid.
+  panels above for that junction. RL controllers are listed as unavailable on the grid. The
+  **emergency** section shows active emergency vehicles (priority, ETA, route with each junction's
+  corridor state), the emergency event log and a dispatch form; the network diagram draws the green
+  corridor.
 * **History**: any stored day (and, on a network, any junction) with its split (train / validation / test). Forecast vs actual arrivals per
   approach (recomputed offline; in-sample on train/validation days, as the page states), incidents
   shaded, and queues over the day.
 * **Experiments**: controller comparisons from `scripts/evaluate_days.py` (bar chart + full table).
 
-Screenshots from the Playwright smoke test (`frontend/e2e/smoke.spec.ts`): `docs/screenshots/` (`live.png`, `network.png`, `history.png`, `experiments.png`).
+Screenshots from the Playwright smoke test (`frontend/e2e/smoke.spec.ts`): `docs/screenshots/` (`live.png`, `network.png`, `emergency.png`, `history.png`, `experiments.png`).
 
 ## Tests
 
@@ -115,4 +127,5 @@ Screenshots from the Playwright smoke test (`frontend/e2e/smoke.spec.ts`): `docs
   controller switch with a legal signal sequence, error reporting, network topology/options and a live
   grid run with legal sequences at every junction.
 * `frontend`: `npm run lint`, `npm run build`, `npm run test:e2e` (Playwright: Live run + switch + stop,
-  grid network view + junction selection, History, Experiments).
+  grid network view + junction selection, emergency dispatch and green corridor on the grid, History,
+  Experiments).
