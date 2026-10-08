@@ -281,6 +281,17 @@ class VisionConfig:
     cameras_dir: Path = PROJECT_ROOT / "configs" / "cameras"
 
 
+def vision_overrides(vision: VisionConfig, *, model: str | None = None,
+                     frame_stride: int | None = None) -> VisionConfig:
+    """``vision`` with a different model and/or frame stride (e.g. from a CLI option); None keeps the value."""
+    if model is not None and not model.strip():
+        raise ConfigurationError("vision model must not be empty")
+    if frame_stride is not None and frame_stride < 1:
+        raise ConfigurationError(f"frame_stride must be >= 1, got {frame_stride}")
+    changes = {k: v for k, v in (("model", model), ("frame_stride", frame_stride)) if v is not None}
+    return replace(vision, **changes) if changes else vision
+
+
 @dataclass(frozen=True)
 class DashboardConfig:
     """Live dashboard / API settings (backend/app)."""

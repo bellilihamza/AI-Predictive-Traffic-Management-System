@@ -8,6 +8,8 @@ Usage:
     # full run: per-second states, minute rows, shadow-controller actions, AI City counts
     python scripts/process_video.py --camera aicity_cam_1 --controller adaptive --annotate
     python scripts/process_video.py --camera aicity_cam_1 --max-seconds 120 --store
+    # another detector or frame stride than configs/default.yaml (vision.model / vision.frame_stride)
+    python scripts/process_video.py --camera aicity_cam_1 --model yolo11s.pt --frame-stride 2
 
 Writes experiments/vision/<camera>-<timestamp>/ (git-ignored: derived from licensed video):
     states.jsonl        one TrafficState per second (source CAMERA)
@@ -26,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import dataclasses
 import json
 import sys
 from datetime import datetime
@@ -33,7 +36,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.config import AppConfig, load_config  # noqa: E402
+from src.config import AppConfig, load_config, vision_overrides  # noqa: E402
+from src.errors import ConfigurationError  # noqa: E402
 from src.logging_config import setup_logging  # noqa: E402
 from src.simulation.scenario_runner import build_controller  # noqa: E402
 from src.traffic.aggregation import MinuteAggregator  # noqa: E402
@@ -116,9 +120,17 @@ def main() -> None:
     parser.add_argument("--annotate", action="store_true", help="also write annotated.mp4")
     parser.add_argument("--max-seconds", type=float, default=None, help="stop after this much video")
     parser.add_argument("--store", action="store_true", help="store minute rows in datasets/traffic_camera.db")
+    parser.add_argument("--model", default=None, help="YOLO weights instead of vision.model (e.g. yolo11s.pt)")
+    parser.add_argument("--frame-stride", type=int, default=None,
+                        help="process every n-th frame instead of vision.frame_stride")
     args = parser.parse_args()
 
     cfg = load_config()
+    try:
+        cfg = dataclasses.replace(cfg, vision=vision_overrides(cfg.vision, model=args.model,
+                                                               frame_stride=args.frame_stride))
+    except ConfigurationError as exc:
+        raise SystemExit(str(exc)) from exc
     setup_logging("WARNING")
     camera = load_camera(args.camera, cfg.vision)
     movements = camera_movements(camera.aicity) or None

@@ -44,3 +44,17 @@ def test_config_is_json_serialisable():
 def test_scenarios_cover_spec():
     names = set(load_scenarios()["scenarios"])
     assert {"normal", "morning_peak", "evening_peak", "weekend", "abnormal", "asymmetric"} <= names
+
+
+def test_vision_overrides():
+    from src.config import VisionConfig, vision_overrides
+
+    base = VisionConfig()
+    assert vision_overrides(base) is base
+    assert vision_overrides(base, model=None, frame_stride=None) == base
+    changed = vision_overrides(base, model="yolo11s.pt", frame_stride=2)
+    assert (changed.model, changed.frame_stride) == ("yolo11s.pt", 2)
+    assert changed.confidence == base.confidence and base.model == "yolo11n.pt"   # nothing else, original intact
+    for bad in ({"frame_stride": 0}, {"model": " "}):
+        with pytest.raises(ConfigurationError):
+            vision_overrides(base, **bad)
