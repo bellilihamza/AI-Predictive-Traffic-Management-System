@@ -14,6 +14,11 @@ zone. Definitions mirror the SUMO adapter as closely as a camera allows:
 * ``average_speed``: mean speed in km/h - approximate, from a single
   metres-per-pixel scale (perspective is ignored);
 * ``density``: vehicles / zone capacity, capped at 1.
+
+A track unseen for ``lost_track_s`` leaves the measurements, but the tracker may
+re-emit the same id after a short occlusion (ByteTrack keeps lost ids for ~30
+frames). Such an id is the same vehicle: its arrivals, stop-line crossings and
+waiting time are remembered, so each id counts once per zone over the video.
 """
 
 from __future__ import annotations
@@ -46,6 +51,7 @@ class ZoneMapper:
         self.camera = camera
         self.cfg = vision or VisionConfig()
         self.tracks: dict[int, _TrackState] = {}
+        self._lost: dict[int, _TrackState] = {}          # dropped tracks, in case the tracker re-emits the id
         self.now = 0.0
         self._arrivals = {d: 0 for d in Direction}
         self._throughput = {d: 0 for d in Direction}
@@ -63,7 +69,7 @@ class ZoneMapper:
             p = ground_point(track.bbox)
             st = self.tracks.get(track.id)
             if st is None:
-                st = self.tracks[track.id] = _TrackState(track.cls, t)
+                st = self.tracks[track.id] = self._lost.pop(track.id, None) or _TrackState(track.cls, t)
             prev = (st.positions[-1][1], st.positions[-1][2]) if st.positions else None
             gap = t - st.last_seen
             st.last_seen, st.cls = t, track.cls
@@ -90,7 +96,10 @@ class ZoneMapper:
             st.zone = zone
 
         for track_id in [i for i, st in self.tracks.items() if t - st.last_seen > self.cfg.lost_track_s]:
-            del self.tracks[track_id]
+            st = self.tracks.pop(track_id)
+            st.positions.clear()                         # no displacement or crossing across the gap
+            st.speed_kmh, st.zone = None, None
+            self._lost[track_id] = st
 
     def _stopped(self, st: _TrackState) -> bool:
         return st.speed_kmh is not None and st.speed_kmh < self.cfg.stopped_speed_kmh

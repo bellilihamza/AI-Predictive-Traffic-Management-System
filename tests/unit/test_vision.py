@@ -90,6 +90,38 @@ def test_arrival_queue_wait_and_stop_line_crossing():
     assert not mapper.tracks
 
 
+def test_tracker_id_seen_again_after_a_gap_is_the_same_vehicle():
+    """ByteTrack keeps a lost id for ~3 s; the mapper drops it after 1 s. A re-emitted id is not a new arrival."""
+    mapper = ZoneMapper(parse_camera(CAMERA, "cam1"), VISION)
+    arrivals = 0
+    for t in range(5):                                    # waiting in the north zone, 0-4 s
+        mapper.update(float(t), [Track(1, "car", box(175, 120))])
+    arrivals += mapper.direction_states()[Direction.NORTH].arrivals
+    waited = mapper.tracks[1].stopped_s
+    for t in (5, 6):                                      # hidden (e.g. behind a pole) for 2 s: dropped
+        mapper.update(float(t), [])
+    assert not mapper.tracks and mapper.direction_states()[Direction.NORTH].vehicle_count == 0
+    for t in range(7, 10):                                # same id again, same place
+        mapper.update(float(t), [Track(1, "car", box(175, 120))])
+    s = mapper.direction_states()[Direction.NORTH]
+    assert arrivals + s.arrivals == 1
+    assert s.vehicle_count == 1 and s.queue_length == 1
+    assert s.waiting_time >= waited + 1                  # keeps waiting from where it was
+
+
+def test_stop_line_crossing_counts_once_per_tracker_id():
+    mapper = ZoneMapper(parse_camera(CAMERA, "cam1"), VISION)
+    throughput = 0
+    for t, y in enumerate((130, 160)):                    # crosses the stop line (y = 150)
+        mapper.update(float(t), [Track(1, "car", box(175, y))])
+    throughput += mapper.direction_states()[Direction.NORTH].throughput
+    mapper.update(3.0, [])                                # lost for 2 s: dropped
+    for t, y in ((4, 140), (5, 165)):                     # re-detected behind the line, "crosses" again
+        mapper.update(float(t), [Track(1, "car", box(175, y))])
+    s = mapper.direction_states()[Direction.NORTH]
+    assert throughput + s.throughput == 1 and s.arrivals == 0
+
+
 def test_zone_without_stop_line_counts_leaving_as_throughput():
     mapper = ZoneMapper(parse_camera(CAMERA, "cam1"), VISION)
     for i, x in enumerate((20, 80, 140, 180)):  # eastbound through the west zone, leaves it at x > 150
