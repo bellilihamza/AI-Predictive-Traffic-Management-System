@@ -131,6 +131,32 @@ def test_aicity_files_and_counting(tmp_path):
     assert acc["per_movement_class"]["movement_2_class_1"] == {"predicted": 0, "truth": 1}
 
 
+def test_short_arrow_matches_a_track_that_runs_past_it():
+    """AIC21 movements are short arrows; a vehicle is tracked well beyond the arrow's tip."""
+    arrows = {1: [(0, 200), (50, 200), (100, 200)]}
+    long_track = [(x, 205) for x in range(0, 501, 20)]          # ends 400 px past the arrow
+    assert assign_movement(long_track, arrows) == 1
+    assert assign_movement([(x, 205) for x in range(-300, 501, 20)], arrows) == 1   # starts before it too
+    assert assign_movement(long_track[::-1], arrows) is None   # same path, opposite direction of travel
+
+
+def test_track_far_from_every_arrow_is_unassigned():
+    arrows = {1: [(0, 200), (100, 200)]}
+    assert assign_movement([(x, 300) for x in range(0, 201, 20)], arrows) is None     # 100 px aside
+    assert assign_movement([(x, 300) for x in range(0, 201, 20)], arrows, max_mean_distance=120) == 1
+    assert assign_movement([(0, 0), (0, 0)], arrows) is None                          # did not move
+
+
+def test_turn_and_through_arrows_from_the_same_leg():
+    """Both arrows start at the same entry; the one the vehicle actually follows wins."""
+    arrows = {1: [(0, 200), (100, 200), (200, 200)],      # through
+              2: [(0, 210), (90, 210), (100, 300)]}       # right turn
+    through = [(x, 205) for x in range(0, 401, 20)]
+    turn = [(x, 207) for x in range(0, 91, 15)] + [(98, y) for y in range(230, 451, 20)]
+    assert assign_movement(through, arrows) == 1
+    assert assign_movement(turn, arrows) == 2
+
+
 def test_aicity_template_parses():
     from src.vision.camera import load_camera
 

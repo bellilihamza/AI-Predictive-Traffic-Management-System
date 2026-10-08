@@ -4,7 +4,7 @@ The dataset itself is licensed and never committed; camera configs point to
 the files under ``datasets/external/aicity2020/``. This module reads a
 camera's annotations and counts vehicles per movement of interest (MOI) with
 the usual baseline: when a track ends, its trajectory is assigned to the
-movement whose polyline it follows best (direction of travel and distance).
+movement whose polyline lies closest along it, in the direction of travel.
 
 Annotation formats (as distributed for Track 1):
 
@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from src.errors import ConfigurationError
-from src.vision.geometry import Point, ground_point, point_in_polygon, point_polyline_distance
+from src.vision.geometry import Point, ground_point, point_in_polygon
 from src.vision.tracker import Track
 
 # Challenge vehicle classes: 1 = car (incl. motorcycles), 2 = truck (incl. buses).
@@ -71,32 +71,42 @@ class CountEvent:
     track_id: int
 
 
-def assign_movement(trajectory: Sequence[Point], movements: Mapping[int, Sequence[Point]],
-                    max_mean_distance: float = 150.0) -> int | None:
-    """Movement the trajectory follows best, or None when it matches none.
+def _project(p: Point, path: Sequence[Point]) -> tuple[float, float]:
+    """Distance from ``p`` to the polyline ``path`` and the arc length along it of the closest point."""
+    best_d, best_s, start = math.inf, 0.0, 0.0
+    for a, b in zip(path, path[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        seg = math.hypot(dx, dy)
+        t = 0.0 if seg == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (seg * seg)))
+        d = math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy))
+        if d < best_d:
+            best_d, best_s = d, start + t * seg
+        start += seg
+    return best_d, best_s
 
-    Score = (1 - cosine similarity of travel directions) + mean distance of the
-    trajectory's start and end to the polyline / ``max_mean_distance``.
+
+def assign_movement(trajectory: Sequence[Point], movements: Mapping[int, Sequence[Point]],
+                    max_mean_distance: float = 75.0) -> int | None:
+    """Movement whose line lies along the trajectory in the direction of travel, or None.
+
+    Movement lines may be short arrows (AIC21 only gives arrows on a screenshot) while a vehicle is
+    tracked across the whole intersection, so the line is compared with the track rather than the
+    track's ends with the line: every vertex of the line is projected onto the trajectory, the
+    projections must advance along it (same direction of travel), and the score is their mean
+    distance to the trajectory. The lowest score within ``max_mean_distance`` pixels wins.
     """
     if len(trajectory) < 2:
         return None
-    (sx, sy), (ex, ey) = trajectory[0], trajectory[-1]
-    tdx, tdy = ex - sx, ey - sy
-    tlen = math.hypot(tdx, tdy)
-    if tlen == 0:
-        return None
     best, best_score = None, math.inf
     for movement, line in movements.items():
-        mdx, mdy = line[-1][0] - line[0][0], line[-1][1] - line[0][1]
-        mlen = math.hypot(mdx, mdy)
-        if mlen == 0:
+        if len(line) < 2:
             continue
-        cosine = (tdx * mdx + tdy * mdy) / (tlen * mlen)
-        mean_dist = (point_polyline_distance(trajectory[0], line) + point_polyline_distance(trajectory[-1], line)) / 2
-        if cosine <= 0 or mean_dist > max_mean_distance:
-            continue
-        score = (1 - cosine) + mean_dist / max_mean_distance
-        if score < best_score:
+        projections = [_project(p, trajectory) for p in line]
+        along = [s for _, s in projections]
+        if along[-1] <= along[0] or any(b < a for a, b in zip(along, along[1:])):
+            continue   # not followed, or followed against the direction of travel
+        score = sum(d for d, _ in projections) / len(projections)
+        if score <= max_mean_distance and score < best_score:
             best, best_score = movement, score
     return best
 
