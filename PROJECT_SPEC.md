@@ -42,7 +42,7 @@ Milestone 6 in detail:
 | Detection of emergency vehicles from camera video | **not done** — interface only (`EmergencyVehicleObservation`); COCO YOLO has no such classes |
 | Real GPS / V2X input, hardware integration | **not done** |
 
-Documentation: `README.md`, `docs/architecture.md`, `docs/ai.md`, `docs/rl.md`, `docs/vision.md`,
+Documentation: `docs/PROJECT_HANDOFF.md` (where work stopped, how to continue locally), `README.md`, `docs/architecture.md`, `docs/ai.md`, `docs/rl.md`, `docs/vision.md`,
 `docs/emergency.md`, `docs/experiments.md`, `docs/api.md`.
 
 ---

@@ -4,6 +4,9 @@ An AI traffic-light system that learns historical traffic patterns, predicts
 congestion and adjusts signal timing proactively, within safety and fairness
 constraints. The full specification is in [`PROJECT_SPEC.md`](PROJECT_SPEC.md).
 
+**Continuing development?** Start with [`docs/PROJECT_HANDOFF.md`](docs/PROJECT_HANDOFF.md): current status,
+where work stopped, local setup and the next task.
+
 The project is built in milestones (spec §0, §88–92a). **Current status: milestones 1–3 and 6 (emergency priority, in simulation) complete; milestones 4 and 5 partly done.**
 
 | Milestone | Content | Status |
