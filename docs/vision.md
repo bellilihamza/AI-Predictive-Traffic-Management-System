@@ -20,8 +20,9 @@ YOLO weights (`yolo11n.pt` by default) are downloaded into `models/vision/` on f
 **Status.** The pipeline is built and tested, and has been run on real video: the AI City
 Challenge 2021 Track 1 cam_5 1-minute sample, the only clip with ground truth. With `yolo11n` on a
 4-core laptop CPU it counts **82 of the 96 vehicles, with a 25.0 % per-movement error**
-(section 6, including the failure cases). The other AI City videos (cam_5 full / dawn / rain,
-cam_7) have no ground truth and have not been evaluated yet.
+(section 6, including the failure cases). On cam_7, a second junction without ground truth, the
+first 5 minutes give plausible main-road counts, but its approach measurements are unreliable
+(occlusion, id switches; section 6.4). cam_5 full / dawn / rain have not been evaluated yet.
 
 ## 1. Modules
 
@@ -237,8 +238,66 @@ partly occluded pickup instead.
 * **Id switches**: the waiting east pickup still gets 7 different ids behind the signal pole,
   which only re-identification would merge.
 
+### 6.4 cam_7 (no ground truth): first 5 minutes
+
+cam_7 is a long-range PTZ view (1280×960, **8 fps**, 14 400 frames). It is the first check of the
+pipeline beyond the cam_5 clip it was developed on. There is no ground truth, so this is
+plausibility, not accuracy. Frames 0–2399 were used for evaluation and frames 2400–7199 for
+tracing; no frame was used for both.
+
+**Geometry.**
+* The first frame is identical to the official screenshot, and the hand-digitised zones, stop lines
+  and arrows sit on the real lanes. No coordinate was changed.
+* The camera sways by up to **≈ 16 px vertically**, around minutes 7–15, measured by template
+  matching of fixed objects. That is small against the 75 px matching limit but noticeable for the
+  thin zones (the west zone is ≈ 55 px tall). There is no stabilisation.
+
+**Re-tracing the lines failed, so the arrows were kept.**
+* `trace_movement_lines.py --frames 2400:7200` drifted three lines onto a neighbouring movement's
+  path: m1 → the m2 through path, m7 → the m8 through path, m11 → the m10 right-turn path. m4 and
+  m5 collapsed to 40–70 px stubs.
+* On the evaluation window those lines assign more tracks (unassigned 28 % → 19 %), but only
+  because the right-turn lines pull in through traffic (m1 30 → 51, m7 26 → 47).
+* The likely cause is scale. The 75 px tolerance and the drift guard were set on cam_5. On cam_7
+  lanes are ≈ 25–40 px apart and the three north arrows start within ≈ 50 px of each other, so the
+  guard cannot tell the arrows apart. A per-camera tolerance would be needed (not implemented).
+
+**Real run** (`process_video.py --camera aicity21_cam_7 --annotate --max-seconds 300`, `yolo11n`,
+official arrows):
+
+| Measure | Value |
+|---|---|
+| Processing speed | 5.1 frames/s (video 8 fps: 0.64× real time) |
+| Tracks | 2 024 ids in 5 min; 674 reach the ROI; median 8 points inside it; 371 ids reappear after > 10 frames |
+| Counted | 237 (224 cars, 13 trucks); 91 unassigned (28 %): 74 cover only part of an arrow (direction / order), 12 are > 75 px from every arrow |
+| Per minute | 45, 56, 42, 56, 29 (+ 9 closed at the end of the window) |
+| Per movement (m1–m12) | 30, 76, 10, 0, 6, 0, 26, 74, 5, 0, 9, 1 |
+| Shadow controller | 10 green phases in 5 minutes, legal sequence (advisory) |
+
+The main road dominates as expected: north through m2 76 and south through m8 74. The east and
+west side streets are small. m4, m6 and m10 were never counted.
+
+**The two paths through the pipeline disagree**, so the approach measurements are not reliable
+on this camera:
+
+| Leg | Vehicles counted on its movements | Zone arrivals | Zone throughput |
+|---|---:|---:|---:|
+| north | 116 | 154 | 74 |
+| south | 105 | 243 | 55 |
+| east | 6 | 29 | 4 |
+| west | 10 | 53 | 6 |
+
+**Failure cases** (annotated frames):
+* bare tree branches cover the south and east legs, so queued vehicles get no box or switch ids.
+  That inflates the south and east zone arrivals and leaves the east movements barely counted;
+* large trucks under the branches are missed;
+* the thin ROI band cuts trajectories short, so many cover only part of an arrow;
+* far vehicles near the top are small.
+
 **Not done yet**:
-* cam_5 full / dawn / rain and cam_7: no ground truth, so only by eye, by rate and by speed;
+* cam_5 full / dawn / rain, the rest of cam_7, and cam_7 dawn / rain (no configs). With no ground
+  truth they can only be judged by eye, by rate and by speed;
+* a per-camera matching tolerance, which re-tracing cam_7's lines would need;
 * the SUMO-trained forecaster on camera minute rows, as an illustration of the domain shift.
 
 ## 7. Tests

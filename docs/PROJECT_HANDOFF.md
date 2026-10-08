@@ -95,8 +95,8 @@ Module map:
 ## E. Current milestone
 
 **Milestone 4, real-video validation** on the AI City Challenge 2021 Track 1 data. The cam_5
-ground-truth sample is done (see "Validation status"); the unlabelled videos (cam_5 full / dawn /
-rain, cam_7) are next.
+ground-truth sample is done (see "Validation status"); cam_7's first 5 minutes were checked for
+plausibility (no ground truth; `docs/vision.md` §6.4); cam_5 full / dawn / rain are next.
 
 ## F. Exact last completed task
 
@@ -110,20 +110,24 @@ each scored against the 96-vehicle ground truth, then documented the results:
 | `a241907` | `vision_overrides` + `process_video.py --model / --frame-stride`; yolo11n vs yolo11s, stride 1 vs 2 compared (defaults unchanged). |
 | `daf436c` | cam_5 north stop line moved to the zone's downstream edge (north throughput 0 → 13); config test that each stop line faces its leg's traffic. |
 | `7330841` | `ZoneMapper` counts arrivals / crossings once per tracker id (ByteTrack re-emits lost ids); east arrivals 22 → 7. |
-| (docs) | Real results in `docs/vision.md` §6, PROJECT_SPEC §0, README, this handoff. |
+| `2c6711c` | Real results in `docs/vision.md` §6, PROJECT_SPEC §0, README, this handoff. |
+| (docs) | cam_7 evaluation (first 5 min, no ground truth) in `docs/vision.md` §6.4; no code or config change. |
 
 ## G. Exact point where work stopped
 
 All fixes above are committed and pushed; the working tree is clean apart from the untracked local
-`models/prediction/*_v2` folders (see J.1). The real results are in `docs/vision.md` §6. No
-unlabelled AI City video (cam_5 full / dawn / rain, cam_7) has been processed yet: that is the next
-task (section Q). There are still **no ground-truth results for anything but the 1-minute cam_5
+`models/prediction/*_v2` folders (see J.1). The real results are in `docs/vision.md` §6. cam_7
+(first 5 minutes) has been run and judged for plausibility only (§6.4): its config was kept as
+digitised, because re-tracing its lines failed. cam_5 full / dawn / rain have not been processed:
+that is the next task (section Q). There are still **no ground-truth results for anything but the 1-minute cam_5
 sample; do not report any**.
 
 ## H. Not implemented yet
 
-* Evaluation of the unlabelled videos: cam_5 full / dawn / rain, cam_7 (cam_7 lines are still the
-  screenshot arrows, never checked against video or re-traced).
+* Evaluation of the unlabelled videos: cam_5 full / dawn / rain; cam_7 beyond its first 5 minutes;
+  cam_7 dawn / rain (no configs).
+* A per-camera matching tolerance (75 px is set for cam_5's scale; on cam_7 it is too loose, so
+  re-tracing drifts), and video stabilisation (cam_7 sways by ≈ 16 px).
 * `aicity21_cam_4` config (cam_4 identified as signalised, not configured).
 * More than one line per movement (wide multi-lane entries such as cam_5 m11), re-identification
   across tracker id switches, truck handling (fine-tuning / class rules), tracking at frame stride 2.
@@ -143,7 +147,10 @@ sample; do not report any**.
   state in a video is not observed (shadow controller is advisory); CPU speed 4.7–9.7 frames/s for
   yolo11n on an i5-1135G7, below the video's 10 fps.
 * cam_5 movement lines are re-traced from tracked vehicles (seeded by the screenshot arrows); m10
-  keeps its arrow (one vehicle in the tracing window). cam_7 lines are screenshot arrows only.
+  keeps its arrow (one vehicle in the tracing window). cam_7 lines are screenshot arrows only: they
+match the real frame, but re-tracing them failed (§6.4). On cam_7 the approach measurements
+disagree with the movement counts (south zone arrivals 243 against 105 vehicles counted in 5
+minutes): occlusion by trees and id switches.
 * Counting score is our simplified measure (per movement/class count error, segment RMSE), not the
   official AI City score.
 * Emergency: perfect vehicle knowledge from SUMO; one 15 s switch lead for all traffic levels; two
@@ -205,7 +212,8 @@ Markers (auto-skip when the dependency is missing): `sumo`, `rl`, `vision`.
 * Latest commits:
 
 ```text
-(docs)  Vision docs: real cam_5 results, method, failure cases; handoff update
+(docs)  Vision docs: cam_7 evaluation (first 5 minutes, no ground truth)
+2c6711c Vision docs: real cam_5 results, method, failure cases; handoff update
 7330841 Vision: count zone arrivals and crossings once per tracker id
 daf436c Vision: cam_5 north stop line on the zone's downstream edge
 a241907 Vision: --model and --frame-stride options for process_video.py
@@ -353,7 +361,8 @@ screenshots (`--reference-image`); they follow the official arrows. U-turns are 
 arrows only show where a movement starts, so the cam_5 lines were then re-traced from tracked
 vehicles in frames 900–6900 of `cam_5.mp4`
 (`python scripts/trace_movement_lines.py --camera aicity21_cam_5 --frames 900:6900`); m10 keeps its
-arrow. cam_7 still has the arrows.
+arrow. cam_7 still has the arrows: its re-trace (frames 2400–7200) drifted (m1, m7, m11) and was
+not adopted.
 
 Scripts:
 
@@ -405,7 +414,10 @@ Measured: cam_5 sample (real video) 4.7–9.7 processed frames/s for `yolo11n` +
   fast through movements lost. Defaults unchanged.
 * Approaches (truth from leg / arrivals / throughput): north 35/16/13, south 41/43/36, east 1/7/1,
   west 19/14/4.
-* Nothing measured on cam_5 full / dawn / rain or cam_7. **Do not invent metrics.**
+* cam_7, first 5 minutes, no ground truth (plausibility only): 237 counted, 28 % unassigned,
+  5.1 fps (video 8 fps); main road plausible (through m2 76, m8 74); approach arrivals inflated
+  against the movement counts.
+* Nothing measured on cam_5 full / dawn / rain. **Do not invent metrics.**
 
 ## Emergency vehicle priority (milestone 6, complete in simulation; do not redo)
 
@@ -544,15 +556,15 @@ forecasting models were trained on SUMO data, so the predictive controller is re
 
 **Evaluate the unlabelled AI City videos with the current pipeline, honestly (no ground truth).**
 
-1. cam_7 first: `process_video.py --camera aicity21_cam_7 --reference-frame`; check the zones,
-   stop lines and the 12 arrows on the real frame. Its lines are still screenshot arrows: re-trace
-   them with `scripts/trace_movement_lines.py --camera aicity21_cam_7 --frames <window>` (no scored
-   clip exists for cam_7, but document the window) and check the overlay by eye.
-2. Run cam_5 full (`--max-seconds 300` first), `aicity21_cam_5_dawn`, `aicity21_cam_5_rain` and
-   cam_7 with `--annotate`: report processing speed, counts per movement per minute, per-approach
-   arrivals / throughput, unassigned tracks, and failure cases seen in the annotated videos.
-   No accuracy numbers: there is no ground truth for these videos.
-3. Optional, separate and tested: one line per lane for wide movements (cam_5 m11), a cam_4 config.
+1. (Done) cam_7: geometry checked on the real frame, re-trace tried and rejected, first 5 minutes
+   evaluated for plausibility (`docs/vision.md` §6.4).
+2. Run cam_5 full (`--max-seconds 300` first, outside the scored frames 0–599 where possible),
+   `aicity21_cam_5_dawn` and `aicity21_cam_5_rain` with `--annotate`: report processing speed,
+   counts per movement per minute, per-approach arrivals / throughput, unassigned tracks, and
+   failure cases seen in the annotated videos. No accuracy numbers: there is no ground truth.
+3. Optional, separate and tested: a per-camera matching tolerance (cam_5 must keep 82 counted /
+   error 24; then retry the cam_7 re-trace), one line per lane for wide movements (cam_5 m11), a
+   cam_4 config.
 4. Document the results (including bad ones) in `docs/vision.md` §6; commit code/config/docs only.
 
 ## R. Must NOT redo
@@ -565,6 +577,8 @@ forecasting models were trained on SUMO data, so the predictive controller is re
   `--model` / `--frame-stride`, the cam_5 north stop line, once-per-id arrivals. The yolo11s and
   stride-2 comparisons are done (defaults stay yolo11n, stride 1). An outbound-direction zone filter
   was tried and rejected (it dropped a queued, occluded vehicle).
+* The cam_7 check: geometry matches the real frame; a re-trace with the cam_5 settings was tried on
+  frames 2400–7200 and rejected (drift); the first 5 minutes are documented in §6.4.
 * The cam_5 / cam_7 configs (adjust coordinates only if the real frame shows a mismatch).
 * Fetching small dataset files via Drive in the cloud; the dataset facts in "Dataset status".
 * Do not rewrite history, force-push or delete existing work. Do not open a PR unless asked.
@@ -590,9 +604,9 @@ repository's configured author, without a Claude co-author line.
 3. Run python -m pytest -q and report the exact result (last: 255 passed).
 4. Re-run the cam_5 sample once (process_video.py --camera aicity21_cam_5_sample, then
    evaluate_counting.py) and confirm it still gives 82 counted, error 24, before changing anything.
-5. Do section Q: cam_7 reference frame and line re-tracing, then the unlabelled videos (cam_5 full /
-   dawn / rain, cam_7) with annotated output. Report speed, counts per movement and per approach,
-   and failure cases; no accuracy numbers without ground truth.
+5. Do section Q: the unlabelled cam_5 videos (full / dawn / rain) with annotated output (cam_7 is
+   done, §6.4). Report speed, counts per movement and per approach, and failure cases; no accuracy
+   numbers without ground truth.
 6. Show me the results before modifying code; fix only real issues, one at a time, each with a
    test, and re-check the cam_5 sample score after each change.
 7. Document the results in docs/vision.md §6; push to feature/ai-traffic-prediction. No pull request
