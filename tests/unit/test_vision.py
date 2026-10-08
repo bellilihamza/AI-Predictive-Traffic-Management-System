@@ -157,6 +157,33 @@ def test_turn_and_through_arrows_from_the_same_leg():
     assert assign_movement(turn, arrows) == 2
 
 
+def test_retrace_extends_short_arrows_to_where_vehicles_exit():
+    from src.vision.aicity import retrace_movements
+
+    seeds = {1: [(0, 200), (50, 200), (100, 200)],                 # through, drawn as a short arrow
+             2: [(0, 260), (60, 270), (90, 330)]}                  # right turn
+    through = [[(x, 200 + lane) for x in range(0, 601, 20)] for lane in (-15, -5, 5, 15)]
+    turn = [[(x, 262) for x in range(0, 81, 10)] + [(92, y) for y in range(300, 601, 30)] for _ in range(3)]
+    lines, members = retrace_movements(through + turn, seeds)
+    assert members == {1: 4, 2: 3}
+    assert lines[1][0] == (0, 200) and lines[1][-1] == (600, 200)    # median of the lanes, to the exit
+    assert abs(lines[2][-1][0] - 92) <= 1 and lines[2][-1][1] == 600
+
+
+def test_retrace_keeps_rare_movements_on_their_seed():
+    from src.vision.aicity import retrace_movements
+
+    seeds = {1: [(0, 200), (100, 200)],                            # busy through movement
+             2: [(0, 230), (60, 260), (40, 330)]}                  # rare turn next to it
+    through = [[(x, 205) for x in range(0, 401, 20)] for _ in range(10)]
+    late = [[(x, 207) for x in range(120, 401, 20)] for _ in range(3)]      # first seen past arrow 1
+    turn = [[(0, 232), (30, 245), (60, 262), (45, 300), (40, 340)]]
+    lines, members = retrace_movements(through + late + turn, seeds, min_members=3)
+    assert members[1] == 13 and lines[1][-1] == (400, 205)        # the late ones join once the line runs on
+    assert members[2] == 1 and lines[2] == seeds[2]                # too few vehicles: line unchanged
+    assert all(assign_movement(lines[m], seeds) == m for m in lines)          # each still follows its seed
+
+
 def test_aicity_template_parses():
     from src.vision.camera import load_camera
 

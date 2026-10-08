@@ -5,8 +5,13 @@
 # datasets/external/aicity2021/ (git-ignored), with the dataset's own folder layout.
 #
 # The download has no movement polyline files, only a screenshot with the 12 movements drawn as
-# arrows (screen_shot_with_roi_and_movement/cam_5.jpg). The movement lines and approach zones
-# below were digitised by hand from that screenshot, in its pixel coordinates (same as the video).
+# arrows (screen_shot_with_roi_and_movement/cam_5.jpg). The approach zones below were digitised by
+# hand from that screenshot, in its pixel coordinates (same as the video). The movement lines were
+# first digitised the same way (commit 2b14015), but those arrows only show where each movement
+# starts; they were then re-traced, seeded with those arrows, from the vehicles tracked in frames
+# 900-6900 of cam_5.mp4 (no ground truth; the scored 1-minute sample is frames 0-599):
+#   python scripts/trace_movement_lines.py --camera aicity21_cam_5 --frames 900:6900
+# Movement 10 had one vehicle in that window and keeps its hand-digitised arrow.
 # Check them with:  python scripts/process_video.py --camera aicity21_cam_5 --reference-frame
 #
 # Approach names follow the image, not the compass (the dataset gives no orientation):
@@ -45,17 +50,17 @@ aicity:
   roi: datasets/external/aicity2021/ROIs/cam_5.txt
   video_id: 11                      # list_video_id.txt
   movement_lines:                   # direction of travel: first point = entry, last point = exit
-    1: [[75, 250], [105, 290], [95, 340], [52, 378]]
-    2: [[180, 215], [260, 275], [345, 335]]
-    3: [[240, 208], [300, 235], [350, 245], [455, 240]]
-    4: [[590, 140], [450, 160], [370, 177]]
-    5: [[660, 130], [570, 160], [490, 190]]
-    6: [[690, 150], [600, 180], [570, 240], [580, 295]]
-    7: [[1075, 445], [1000, 380], [910, 300], [905, 250], [940, 210]]
-    8: [[1000, 480], [850, 400], [710, 322]]
-    9: [[975, 545], [850, 430], [700, 400], [530, 410]]
+    1: [[75, 259], [76, 271], [76, 287], [78, 294], [80, 298], [80, 300], [76, 304], [75, 313], [69, 328], [57, 346], [44, 359], [35, 370]]
+    2: [[133, 255], [199, 299], [266, 347], [338, 397], [405, 449], [473, 500], [542, 551], [608, 605], [675, 652], [743, 704], [808, 756], [888, 795]]
+    3: [[224, 224], [274, 240], [336, 239], [400, 239], [459, 249], [517, 247], [576, 243], [644, 236], [705, 232], [756, 224], [839, 214], [909, 199]]
+    4: [[585, 143], [558, 149], [529, 153], [501, 157], [478, 161], [450, 164], [420, 167], [392, 169], [362, 170], [333, 172], [302, 172], [274, 172]]
+    5: [[586, 161], [535, 174], [486, 192], [437, 208], [389, 226], [341, 245], [291, 266], [245, 289], [196, 311], [149, 337], [101, 363], [59, 392]]
+    6: [[687, 157], [617, 187], [564, 230], [549, 297], [564, 366], [602, 429], [648, 488], [703, 548], [759, 603], [814, 654], [868, 705], [934, 732]]
+    7: [[1008, 427], [991, 414], [969, 396], [946, 378], [927, 362], [909, 344], [893, 320], [884, 293], [877, 266], [880, 239], [898, 217], [922, 202]]
+    8: [[998, 508], [939, 472], [878, 435], [816, 397], [754, 361], [692, 327], [630, 295], [565, 269], [500, 244], [435, 218], [363, 198], [290, 182]]
+    9: [[985, 606], [916, 568], [839, 525], [756, 486], [670, 452], [583, 418], [496, 395], [406, 381], [313, 373], [222, 378], [134, 396], [41, 431]]
     10: [[95, 840], [250, 780], [400, 760], [550, 785], [715, 830]]
-    11: [[50, 675], [180, 575], [310, 480]]
-    12: [[30, 585], [180, 470], [240, 365]]
+    11: [[51, 638], [119, 594], [190, 545], [262, 496], [334, 450], [408, 405], [483, 363], [557, 322], [634, 284], [711, 249], [790, 215], [869, 186]]
+    12: [[30, 558], [76, 533], [117, 498], [162, 462], [206, 425], [249, 388], [291, 350], [332, 309], [368, 265], [383, 211], [345, 183], [285, 170]]
   movement_approach: {1: west, 2: west, 3: west, 4: north, 5: north, 6: north,
                       7: east, 8: east, 9: east, 10: south, 11: south, 12: south}

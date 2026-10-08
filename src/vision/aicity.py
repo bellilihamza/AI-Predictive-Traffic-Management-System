@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import statistics
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -109,6 +110,60 @@ def assign_movement(trajectory: Sequence[Point], movements: Mapping[int, Sequenc
         if score <= max_mean_distance and score < best_score:
             best, best_score = movement, score
     return best
+
+
+def _resample(path: Sequence[Point], n: int) -> list[Point]:
+    """``n`` points equally spaced by arc length along ``path`` (first and last kept)."""
+    cum = [0.0]
+    for a, b in zip(path, path[1:]):
+        cum.append(cum[-1] + math.dist(a, b))
+    out, j = [], 0
+    for i in range(n):
+        s = cum[-1] * i / (n - 1)
+        while j < len(cum) - 2 and cum[j + 1] < s:
+            j += 1
+        seg = cum[j + 1] - cum[j]
+        t = 0.0 if seg == 0 else (s - cum[j]) / seg
+        (ax, ay), (bx, by) = path[j], path[j + 1]
+        out.append((ax + t * (bx - ax), ay + t * (by - ay)))
+    return out
+
+
+def retrace_movements(trajectories: Iterable[Sequence[Point]], seeds: Mapping[int, Sequence[Point]],
+                      iterations: int = 10, min_members: int = 3, n_points: int = 12,
+                      max_mean_distance: float = 75.0) -> tuple[dict[int, list[Point]], dict[int, int]]:
+    """Movement lines re-traced from observed trajectories (no ground truth), starting from ``seeds``.
+
+    For hand-drawn arrows that only show where a movement starts: assign every trajectory with
+    ``assign_movement``, replace each line by the pointwise median of its members (resampled by arc
+    length, so the line runs from entry to exit across all lanes used), and repeat. A re-traced line
+    is kept only while its own seed still lies along it better than any other seed, so a rare
+    movement cannot drift onto a busier one; movements with fewer than ``min_members`` keep their
+    line. Returns the lines and the number of member trajectories per movement.
+    """
+    paths = [list(t) for t in trajectories if len(t) >= 2]
+    seeds = {m: [tuple(p) for p in line] for m, line in seeds.items()}
+    lines = dict(seeds)
+    members: dict[int, list] = {}
+    for _ in range(iterations):
+        members = {m: [] for m in seeds}
+        for path in paths:
+            m = assign_movement(path, lines, max_mean_distance)
+            if m is not None:
+                members[m].append(path)
+        new = {}
+        for m, group in members.items():
+            new[m] = lines[m]
+            if len(group) >= min_members:
+                resampled = [_resample(path, n_points) for path in group]
+                candidate = [(round(statistics.median(p[i][0] for p in resampled)),
+                              round(statistics.median(p[i][1] for p in resampled))) for i in range(n_points)]
+                if assign_movement(candidate, seeds, max_mean_distance) == m:
+                    new[m] = candidate
+        if new == lines:
+            break
+        lines = new
+    return lines, {m: len(group) for m, group in members.items()}
 
 
 @dataclass
