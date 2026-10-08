@@ -1,4 +1,4 @@
-"""AI City Challenge 2020, Track 1 (multi-class multi-movement vehicle counting).
+"""AI City Challenge Track 1 (multi-class multi-movement vehicle counting), 2020 and 2021 editions.
 
 The dataset itself is licensed and never committed; camera configs point to
 the files under ``datasets/external/aicity2020/``. This module reads a
@@ -25,7 +25,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from src.errors import ConfigurationError
 from src.vision.geometry import Point, ground_point, point_in_polygon, point_polyline_distance
@@ -158,14 +158,30 @@ def write_counts(events: Iterable[CountEvent], video_id: int, path: Path) -> Non
     path.write_text("".join(f"{video_id} {e.frame} {e.movement} {e.class_id}\n" for e in events), encoding="utf-8")
 
 
+def camera_movements(aicity: Any) -> dict[int, list[Point]]:
+    """Movement polylines of a camera: inline ``movement_lines`` (hand-digitised) or the JSON file."""
+    if aicity is None:
+        return {}
+    if aicity.movement_lines:
+        return {m: list(line) for m, line in aicity.movement_lines.items()}
+    return load_movements(aicity.movements) if aicity.movements else {}
+
+
 def read_counts(path: Path, video_id: int | None = None) -> list[tuple[int, int, int]]:
-    """(frame, movement, class_id) per counted vehicle; accepts lines with or without a leading time."""
+    """(frame, movement, class_id) per counted vehicle.
+
+    Accepts the submission format (space-separated, optionally with a leading generation time) and
+    the AIC21 sample CSV (``video_clip_id,frame_id,movement_id,vehicle_class_id`` with a header).
+    """
     out = []
     for line in path.read_text(encoding="utf-8").splitlines():
-        parts = line.split()
+        parts = line.replace(",", " ").split()
         if len(parts) < 4:
             continue
-        vid, frame, movement, cls = (int(float(v)) for v in parts[-4:])
+        try:
+            vid, frame, movement, cls = (int(float(v)) for v in parts[-4:])
+        except ValueError:      # header line
+            continue
         if video_id is None or vid == video_id:
             out.append((frame, movement, cls))
     return out

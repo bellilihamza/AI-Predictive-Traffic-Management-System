@@ -37,10 +37,15 @@ class ApproachZone:
 
 @dataclass(frozen=True)
 class AICityFiles:
-    """Annotation files of an AI City Challenge 2020 Track 1 camera (not committed: licensed data)."""
+    """Annotations of an AI City Challenge Track 1 (2020 / 2021) camera (licensed data, not committed).
+
+    Movements come either from a LabelMe-style JSON file or, when the download only has movement
+    screenshots (AIC21), from polylines digitised by hand into the camera YAML (``movement_lines``).
+    """
 
     roi: Path | None = None              # cam_X.txt: one "x,y" vertex per line
     movements: Path | None = None        # cam_X.json: LabelMe-style polylines named "movement_<id>"
+    movement_lines: Mapping[int, tuple[Point, ...]] = field(default_factory=dict)   # inline polylines
     ground_truth: Path | None = None     # counts in the challenge's submission format, if provided
     video_id: int | None = None          # id used in the ground-truth file
     movement_approach: Mapping[int, Direction] = field(default_factory=dict)
@@ -95,7 +100,11 @@ def parse_camera(raw: Mapping[str, Any], name: str) -> CameraConfig:
             aicity = AICityFiles(
                 roi=_resolve(aic.get("roi")), movements=_resolve(aic.get("movements")),
                 ground_truth=_resolve(aic.get("ground_truth")), video_id=aic.get("video_id"),
+                movement_lines={int(k): _points(v, f"aicity.movement_lines.{k}")
+                                for k, v in (aic.get("movement_lines") or {}).items()},
                 movement_approach={int(k): Direction(v) for k, v in (aic.get("movement_approach") or {}).items()})
+            if any(len(line) < 2 for line in aicity.movement_lines.values()):
+                raise ConfigurationError(f"Camera {name}: every movement line needs at least 2 points")
         return CameraConfig(
             name=raw.get("name", name), video=_resolve(raw["video"]),
             intersection_id=str(raw.get("intersection_id", name)),

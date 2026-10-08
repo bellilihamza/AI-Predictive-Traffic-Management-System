@@ -137,3 +137,23 @@ def test_aicity_template_parses():
     cam = load_camera("aicity_template")
     assert cam.aicity.movement_approach == {1: Direction.NORTH}
     assert "licensed" in cam.data_label and str(cam.video).endswith("cam_N.mp4")
+
+
+def test_inline_movement_lines_and_aic21_csv_ground_truth(tmp_path):
+    from src.vision.aicity import camera_movements
+
+    cam = parse_camera({**CAMERA, "aicity": {
+        "movement_lines": {1: [[175, 0], [175, 400]], 2: [[0, 225], [200, 225], [400, 225]]},
+        "movement_approach": {1: "north", 2: "west"}}}, "cam")
+    lines = camera_movements(cam.aicity)
+    assert lines[1] == [(175.0, 0.0), (175.0, 400.0)] and len(lines[2]) == 3
+    assert assign_movement([(170, 10), (176, 390)], lines) == 1
+    with pytest.raises(ConfigurationError):
+        parse_camera({**CAMERA, "aicity": {"movement_lines": {1: [[0, 0]]}}}, "bad")
+    assert camera_movements(None) == {}
+
+    gt = tmp_path / "counting_example.csv"
+    gt.write_text("video_clip_id,frame_id,movement_id,vehicle_class_id\n10,15,3,1\n10,19,4,1\n11,20,4,2\n",
+                  encoding="utf-8")
+    assert read_counts(gt) == [(15, 3, 1), (19, 4, 1), (20, 4, 2)]
+    assert read_counts(gt, video_id=10) == [(15, 3, 1), (19, 4, 1)]

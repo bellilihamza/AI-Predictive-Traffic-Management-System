@@ -36,7 +36,7 @@ from src.logging_config import setup_logging  # noqa: E402
 from src.simulation.scenario_runner import build_controller  # noqa: E402
 from src.traffic.aggregation import MinuteAggregator  # noqa: E402
 from src.traffic.state import Direction  # noqa: E402
-from src.vision.aicity import MovementCounter, load_movements, load_roi, write_counts  # noqa: E402
+from src.vision.aicity import MovementCounter, camera_movements, load_roi, write_counts  # noqa: E402
 from src.vision.camera import CameraConfig, load_camera  # noqa: E402
 from src.vision.video_processor import ShadowSignal, VideoReader, VideoTrafficSource  # noqa: E402
 
@@ -111,10 +111,8 @@ def main() -> None:
     cfg = load_config()
     setup_logging("WARNING")
     camera = load_camera(args.camera, cfg.vision)
-    movements = roi = None
-    if camera.aicity and camera.aicity.movements:
-        movements = load_movements(camera.aicity.movements)
-        roi = load_roi(camera.aicity.roi) if camera.aicity.roi else None
+    movements = camera_movements(camera.aicity) or None
+    roi = load_roi(camera.aicity.roi) if camera.aicity and camera.aicity.roi else None
     run_id = f"CAM-{camera.name}-{datetime.now():%Y%m%d-%H%M%S}"
     out = cfg.paths.experiments_dir / "vision" / run_id
     out.mkdir(parents=True, exist_ok=True)
