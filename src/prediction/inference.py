@@ -61,6 +61,8 @@ class TrafficPredictor:
         if estimator is not None and "n_jobs" in estimator.get_params():
             # A handful of rows per minute: threading only adds overhead, and runs are parallel processes.
             estimator.set_params(n_jobs=1)
+        if hasattr(model, "inference_threads"):
+            model.inference_threads = 1    # same reason for the recurrent models (PyTorch threads)
         fallback_path = path / "fallback.joblib"
         fallback = joblib.load(fallback_path) if fallback_path.is_file() else None
         return cls(model, meta["model_id"], meta["horizons"], meta["history_minutes"], fallback, intersection_id,

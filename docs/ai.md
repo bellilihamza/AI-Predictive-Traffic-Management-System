@@ -75,6 +75,8 @@ Chronological by calendar date, whole days only:
   history, so it is also the online warm-up fallback;
 * **ridge**: standardised linear regression (α = 1);
 * **random_forest**: 100 trees, depth ≤ 14, min 5 samples per leaf, `random_state` 42.
+* **lstm**, **gru**: recurrent models over the last 15 minutes plus the tabular features (section 10);
+  candidates only when PyTorch is installed.
 
 Selection: lowest validation *skill* = mean over the six targets of MAE / persistence MAE.
 The selected model is refitted on train + validation and saved as a new version
@@ -146,7 +148,8 @@ python -m src.prediction.train
   features reflect that controller's behaviour.
 * On the single intersection the "neighbour" features are the other approaches of the same
   junction; upstream junctions are only available on the grid (section 9).
-* LSTM/GRU models were deliberately deferred (tabular models first).
+* LSTM / GRU were evaluated (section 10): on this synthetic demand they match the random forest,
+  and do not beat it.
 
 ## 9. Grid network: does upstream information help? (spec §24)
 
@@ -211,4 +214,91 @@ python scripts/generate_history.py --network grid --weeks 5 --start 2026-03-02 -
 python -m src.prediction.train --network grid                                    # random_forest_grid_v1
 python -m src.prediction.train --network grid --no-neighbours                    # ablation (selection)
 python -m src.prediction.train --network grid --no-neighbours --select random_forest   # like-for-like
+```
+
+## 10. LSTM and GRU (milestone 5)
+
+**Model** (`src/prediction/models/lstm.py`, `RecurrentForecastModel`, cell `lstm` or `gru`):
+* **Input:** the last 15 minutes as they are (arrivals, vehicle count, queue and green time per
+  minute: the `seq_*` columns that `build_features` adds) run through a one-layer LSTM or GRU with
+  32 units. Its state at the last minute is joined with the same standardised tabular features
+  the regressors get, and a small output layer gives all six targets.
+* **Rows:** the sequence length equals the existing 15-minute history window, so every candidate
+  is compared on exactly the same rows.
+* **Training:** MSE on standardised targets, Adam (learning rate 1e-3), batch 512, 10 epochs.
+  The number of epochs was fixed before any result. Seed `random_state` = 42; outputs clipped at
+  ≥ 0.
+* **Optional:** both are added to the candidates only when PyTorch is installed
+  (`requirements-rl.txt`).
+
+Training, inference and the online `TrafficPredictor` are unchanged (training and live inference
+use the same feature code). A saved model stores its weights as arrays and rebuilds the network
+on load.
+
+**Single intersection** (same split and rows as section 5; CPU fit times on a 4-core laptop):
+
+| Model | Validation skill | Test skill | Fit time (s) |
+|---|---:|---:|---:|
+| persistence | 1.000 | 1.000 | 0 |
+| historical_average | 0.834 | 0.947 | 0.1 |
+| ridge | 0.881 | 0.882 | 0.1 |
+| **random_forest** (selected) | **0.779** | **0.790** | 32.5 |
+| lstm | 0.794 | 0.804 | 34.4 |
+| gru | 0.795 | 0.804 | 51.1 |
+
+Test MAE per target (vehicles):
+
+| Target | random forest | LSTM | GRU |
+|---|---:|---:|---:|
+| arrivals next 5 min | 5.139 | **5.118** | 5.142 |
+| arrivals next 15 min | **10.907** | 11.345 | 11.429 |
+| vehicle count at +5 min | 1.200 | **1.180** | 1.181 |
+| vehicle count at +15 min | **1.292** | 1.341 | 1.344 |
+| queue at +5 min | 0.383 | 0.381 | **0.375** |
+| queue at +15 min | **0.427** | 0.453 | 0.453 |
+
+The recurrent models are slightly better at 5 minutes and have lower RMSE on the levels (vehicle
+count, queue), but they are worse at 15 minutes. The random forest stays selected
+(`random_forest_v3`, final test skill 0.784, the same as `random_forest_v1`: training is
+reproducible).
+
+**2×2 grid** (same split; 312 480 / 104 160 / 104 160 rows):
+
+| Model | Validation skill | Test skill | Internal | External | Fit time (s) |
+|---|---:|---:|---:|---:|---:|
+| historical_average | 0.757 | 0.754 | 0.748 | 0.761 | 1.5 |
+| ridge | 0.810 | 0.809 | 0.812 | 0.805 | 0.8 |
+| random_forest | 0.754 | 0.751 | 0.746 | 0.756 | 241.8 |
+| **lstm** (selected) | **0.748** | **0.748** | **0.744** | **0.752** | 180.4 |
+| gru | 0.750 | 0.750 | 0.747 | 0.752 | 151.2 |
+
+The LSTM wins validation by 0.006, and the selection rule saved it as `lstm_grid_v1`. After
+refitting on train + validation, the final models are **practically identical**: test skill
+0.7490 for `lstm_grid_v1` against 0.7494 for `random_forest_grid_v2`, refitted on the same local
+grid history. (The 0.748 of `random_forest_grid_v1` in section 9 came from the cloud-generated
+history, which differs slightly.)
+
+**In the controller** (grid, test week, `docs/experiments.md` §5.5): the predictive controller
+with the LSTM and with the random forest give the same results within day-to-day noise. Whole-day
+mean wait is 10.14 s against 10.21 s, a paired difference of −0.7 % (LSTM lower on 5 of 7 days,
+about 1.5 standard errors). The evening peak is −2.2 % (7/7 days), the morning peak +1.6 % (2/7).
+
+**Reading.** On this synthetic demand, a recurrent model over the last 15 minutes learns nothing
+the engineered lags and calendar features do not already give the forest. This fits the
+section 9 finding: demand is smooth, mostly calendar-driven, with independent per-minute noise.
+LSTM / GRU might pay off with longer histories, richer real-world dynamics, or many more
+junctions; none of that was tested.
+
+**Notes.**
+* On the grid, the default forecaster (`controllers.predictive.model: null`, the latest model)
+  is now `lstm_grid_v1` on this machine. Model files are git-ignored; retraining on a fresh clone
+  applies the same selection rule.
+* PyTorch on CPU with a fixed seed reproduced the same numbers here. Bit-identical results
+  across machines or library versions are not guaranteed.
+
+```powershell
+python -m src.prediction.train                   # single: compares 6 candidates (~3 min on CPU)
+python -m src.prediction.train --network grid    # grid (~13 min)
+python scripts/evaluate_days.py --network grid --split test --controllers adaptive predictive `
+    --model random_forest_grid_v2 --compare-models lstm_grid_v1     # closed loop (~2 h with 4 workers)
 ```

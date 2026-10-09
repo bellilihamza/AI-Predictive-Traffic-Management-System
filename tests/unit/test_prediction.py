@@ -106,8 +106,9 @@ def test_models_fit_predict_and_beat_nothing_obvious():
                          FEATURE_COLUMNS + target_columns((5, 15)))
     targets = target_columns((5, 15))
     for model in make_models(rf_params={"n_estimators": 10}):
-        model.fit(data[FEATURE_COLUMNS], data[targets])
-        pred = model.predict(data[FEATURE_COLUMNS])
+        cols = model.input_columns(FEATURE_COLUMNS)          # + seq_* history for the recurrent models
+        model.fit(data[cols], data[targets])
+        pred = model.predict(data[cols])
         assert list(pred.columns) == targets and len(pred) == len(data)
         assert (pred.to_numpy() >= 0).all()
     pers = PersistenceModel().fit(data[FEATURE_COLUMNS], data[targets])
@@ -145,7 +146,8 @@ def test_traffic_prediction_helpers():
     assert len(rows) == 4 and rows[0]["target_timestamp"] == datetime(2026, 3, 2, 7, 35)
 
 
-def test_online_predictor_matches_offline_features():
+@pytest.mark.parametrize("kind", ["ridge", "gru"])
+def test_online_predictor_matches_offline_features(kind):
     """The predictor must produce the same forecast as the offline pipeline on the same minutes."""
     from tests.conftest import make_state
     from src.traffic.state import SignalPhase
@@ -153,9 +155,16 @@ def test_online_predictor_matches_offline_features():
     obs = synthetic_obs(days=1, minutes=30)
     targets = target_columns((5,))
     data = complete_rows(build_features(obs, horizons=(5,)), FEATURE_COLUMNS + targets)
-    model = make_models()[2].fit(data[FEATURE_COLUMNS], data[targets])   # ridge
+    if kind == "ridge":
+        model = make_models()[2]
+    else:
+        pytest.importorskip("torch")
+        from src.prediction.models.lstm import RecurrentForecastModel
+
+        model = RecurrentForecastModel("gru", epochs=2)
+    model.fit(data[model.input_columns(FEATURE_COLUMNS)], data[targets])
     fallback = HistoricalAverageModel().fit(data[FEATURE_COLUMNS], data[targets])
-    predictor = TrafficPredictor(model, "ridge_v1", (5,), 15, fallback, "I01")
+    predictor = TrafficPredictor(model, f"{kind}_v1", (5,), 15, fallback, "I01")
 
     # Replay each minute as 60 one-second states with the same per-minute values.
     t0 = obs.timestamp.min()
@@ -178,12 +187,69 @@ def test_online_predictor_matches_offline_features():
     offline_obs["vehicle_count"] = offline_obs["vehicle_count"].astype(int).astype(float)
     offline_obs["queue_length"] = offline_obs["queue_length"].astype(int).astype(float)
     offline_obs["max_queue"] = offline_obs["queue_length"].astype(int)
-    offline_obs["green_duration"] = 60.0
+    # As the live aggregator records it under NS_GREEN: 60 s of green for north / south, none for east / west.
+    offline_obs["green_duration"] = np.where(offline_obs["direction"].isin(["north", "south"]), 60.0, 0.0)
     feats = build_features(offline_obs, horizons=(5,), with_targets=False)
     X = feats[feats.timestamp == feats.timestamp.max()].set_index("direction")
     expected = model.predict(X)
     for d in DIRS:
         assert last.get(d, 5) == pytest.approx(expected.at[d, "y_arrivals_5"])
+
+
+def test_sequence_columns_are_the_raw_minutes_before_t():
+    from src.prediction.features import sequence_columns
+
+    obs = synthetic_obs(days=2)
+    f = build_features(obs, horizons=(5,), history_minutes=15)
+    assert not set(sequence_columns(15)) & set(FEATURE_COLUMNS)       # the tabular models are untouched
+    north = f[(f.direction == "north") & (f.run_id == "R0")].reset_index(drop=True)
+    raw = obs[(obs.direction == "north") & (obs.run_id == "R0")].sort_values("timestamp").reset_index(drop=True)
+    t = 30
+    for c in ("arrivals", "vehicle_count", "queue_length", "green_duration"):
+        for k in (0, 1, 14):
+            assert north.loc[t, f"seq_{c}_{k}"] == raw.loc[t - k, c]
+    assert north.loc[:14, sequence_columns(15)].isna().all().all()  # not enough history yet
+    second = f[(f.direction == "north") & (f.run_id == "R1")].sort_values("timestamp").head(15)
+    assert second[sequence_columns(15)].isna().all().all()          # nothing borrowed from the previous run
+    gap = obs[obs.timestamp != obs.timestamp.min() + timedelta(minutes=30)]
+    g = build_features(gap, horizons=(5,), history_minutes=15)
+    after = g[(g.direction == "north") & (g.timestamp == obs.timestamp.min() + timedelta(minutes=31))]
+    assert after[sequence_columns(15)].isna().all().all()           # nothing across a gap
+
+
+def test_recurrent_models_learn_save_and_reload(tmp_path):
+    pytest.importorskip("torch")
+    from src.prediction.models.lstm import RecurrentForecastModel
+
+    targets = target_columns((5, 15))
+    data = complete_rows(build_features(synthetic_obs(days=4, minutes=120), horizons=(5, 15)),
+                         FEATURE_COLUMNS + targets)
+    reference = evaluate_model(PersistenceModel().fit(data[FEATURE_COLUMNS], data[targets]).predict(data[FEATURE_COLUMNS]),
+                               data[targets])
+    for cell in ("lstm", "gru"):
+        model = RecurrentForecastModel(cell, epochs=40, random_state=1)
+        cols = model.input_columns(FEATURE_COLUMNS)
+        pred = model.fit(data[cols], data[targets]).predict(data[cols])
+        assert list(pred.columns) == targets and (pred.to_numpy() >= 0).all()
+        assert skill(evaluate_model(pred, data[targets]), reference) < 0.8        # learns the pattern
+        again = RecurrentForecastModel(cell, epochs=40, random_state=1).fit(data[cols], data[targets])
+        pd.testing.assert_frame_equal(again.predict(data[cols]), pred)            # deterministic for a seed
+        model_id, path = save_model(model, tmp_path, {"horizons": [5, 15], "history_minutes": 15})
+        loaded, _ = load_model(path)
+        assert model_id == f"{cell}_v1"
+        pd.testing.assert_frame_equal(loaded.predict(data[cols]), pred)          # identical after reload
+    with pytest.raises(ValueError):
+        RecurrentForecastModel("rnn")
+
+
+def test_candidates_include_lstm_and_gru_only_with_torch(monkeypatch):
+    from src.prediction.models import lstm
+
+    names = [m.name for m in make_models()]
+    assert names[:4] == ["persistence", "historical_average", "ridge", "random_forest"]
+    assert names[4:] == (["lstm", "gru"] if lstm.torch_available() else [])
+    monkeypatch.setattr(lstm, "torch_available", lambda: False)
+    assert [m.name for m in make_models()] == names[:4]
 
 
 def test_predictor_warmup_uses_fallback():

@@ -398,6 +398,36 @@ before it (well under one vehicle per approach), so they are not evidence for an
 * Not tried: predictive weights tuned on the grid's validation week, coordination of the sensing
   controllers (e.g. passing upstream releases as a pressure term), multi-agent RL, longer links.
 
+### 5.5 LSTM vs random forest as the predictive controller's forecaster (milestone 5)
+
+Same grid test week (2026-03-30 … 04-05, 7 days, SUMO seed base 101, demand seed 2026). The
+predictive controller (w = 0.25, h = 5) ran once with `random_forest_grid_v2` and once with
+`lstm_grid_v1`, both trained on the same local grid history (`docs/ai.md` §10), plus `adaptive` as
+the reference. Run: `experiments/day_evaluation/20261009-221003-grid-test/`.
+
+| Controller | Avg wait (s) | Avg queue | Avg travel time (s) | AM peak wait | PM peak wait | Worst-direction wait |
+|---|---:|---:|---:|---:|---:|---:|
+| adaptive | 10.17 | 5.26 | 92.66 | 11.57 | 11.58 | 11.33 |
+| predictive + LSTM | 10.14 | 5.23 | 92.20 | 11.32 | 11.16 | 12.60 |
+| predictive + random forest | 10.21 | 5.26 | 92.29 | 11.14 | 11.41 | 12.67 |
+
+Paired per day, LSTM − random forest:
+
+| Metric | Mean difference | LSTM lower on | Day-to-day SD |
+|---|---:|---:|---:|
+| avg waiting time | −0.07 s (−0.7 %) | 5/7 | 0.13 s |
+| avg queue length | −0.03 (−0.7 %) | 5/7 | 0.07 |
+| avg travel time | −0.08 s (−0.1 %) | 5/7 | 0.18 s |
+| AM peak waiting time | +0.18 s (+1.6 %) | 2/7 | 0.37 s |
+| PM peak waiting time | −0.25 s (−2.2 %) | 7/7 | 0.17 s |
+| worst-direction waiting time | −0.07 s (−0.5 %) | 4/7 | 0.27 s |
+
+**What this shows.** The two forecasters give the same control result within day-to-day noise:
+the whole-day difference is about 1.5 standard errors. Only the evening peak favours the LSTM on
+every day, while the morning peak goes the other way. As in §5.4, the predictive controller
+stays within about ±0.5 % of plain adaptive control over the day, so a slightly different forecast
+cannot change much. All data is synthetic / simulated.
+
 ## 6. Milestone 6: emergency vehicle priority and green corridors
 
 Design: `docs/emergency.md`. Every experiment runs each seed twice with the same demand and SUMO

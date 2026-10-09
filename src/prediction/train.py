@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from datetime import datetime
 from typing import Any
 
@@ -71,14 +72,21 @@ def train_and_select(data: pd.DataFrame, cfg: AppConfig, features: list[str] = F
     groups = _groups(test)
 
     def models():
-        return make_models(p.random_state, p.ridge_alpha, dict(p.random_forest), features)
+        return make_models(p.random_state, p.ridge_alpha, dict(p.random_forest), features, p.history_minutes)
+
+    def cols(model) -> list[str]:
+        # The recurrent models also read the seq_* history columns (src/prediction/models/lstm.py).
+        return model.input_columns(features)
 
     results: dict[str, Any] = {}
     for model in models():
-        model.fit(train[features], train[targets])
-        test_pred = model.predict(test[features])
+        started = time.perf_counter()
+        model.fit(train[cols(model)], train[targets])
+        fit_seconds = time.perf_counter() - started
+        test_pred = model.predict(test[cols(model)])
         results[model.name] = {
-            "val": evaluate_model(model.predict(val[features]), val[targets], p.mape_min_actual),
+            "fit_seconds": round(fit_seconds, 1),
+            "val": evaluate_model(model.predict(val[cols(model)]), val[targets], p.mape_min_actual),
             "test": evaluate_model(test_pred, test[targets], p.mape_min_actual),
             "test_groups": {g: evaluate_model(test_pred[m], test.loc[m, targets], p.mape_min_actual)
                             for g, m in groups.items()},
@@ -96,8 +104,8 @@ def train_and_select(data: pd.DataFrame, cfg: AppConfig, features: list[str] = F
 
     final = next(m for m in models() if m.name == best)
     train_val = pd.concat([train, val])
-    final.fit(train_val[features], train_val[targets])
-    final_pred = final.predict(test[features])
+    final.fit(train_val[cols(final)], train_val[targets])
+    final_pred = final.predict(test[cols(final)])
     final_test = evaluate_model(final_pred, test[targets], p.mape_min_actual)
     final_groups = {g: evaluate_model(final_pred[m], test.loc[m, targets], p.mape_min_actual)
                     for g, m in groups.items()}
@@ -130,10 +138,10 @@ def report_markdown(outcome: dict[str, Any]) -> str:
              f"Rows: {outcome['rows']}.", "",
              "Skill = mean over targets of MAE / persistence MAE (lower is better, < 1 beats persistence). "
              "All candidates fitted on the training weeks only.", "",
-             "| Model | Val skill | Test skill |", "|---|---:|---:|"]
+             "| Model | Val skill | Test skill | Fit time (s) |", "|---|---:|---:|---:|"]
     for name, r in outcome["candidates"].items():
         mark = " **(selected)**" if name == outcome["selected"] else ""
-        lines.append(f"| {name}{mark} | {r['val_skill']:.3f} | {r['test_skill']:.3f} |")
+        lines.append(f"| {name}{mark} | {r['val_skill']:.3f} | {r['test_skill']:.3f} | {r.get('fit_seconds', float('nan')):.1f} |")
     lines += ["", "## Test metrics per target (models fitted on training weeks)", "",
               "| Target | Model | MAE | RMSE | MAPE % (rows used) | Mean actual |", "|---|---|---:|---:|---:|---:|"]
     for t in outcome["targets"]:

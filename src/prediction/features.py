@@ -42,6 +42,8 @@ LAG_COLUMNS = [
 ]
 FEATURE_COLUMNS = CALENDAR_COLUMNS + DIRECTION_COLUMNS + LAG_COLUMNS
 NEIGHBOUR_COLUMNS = ["is_internal", "upstream_arr_sum_5", "upstream_queue_mean_5", "upstream_green_share_5"]
+# Raw per-minute history for sequence models (src/prediction/models/lstm.py); not used by the tabular models.
+SEQUENCE_CHANNELS = ("arrivals", "vehicle_count", "queue_length", "green_duration")
 OPPOSITE = {"north": "south", "south": "north", "east": "west", "west": "east"}
 KEYS = ["run_id", "intersection_id", "direction"]
 
@@ -59,6 +61,11 @@ def feature_columns(network: "NetworkConfig | None" = None, neighbours: bool = T
     if not is_network(network):
         return list(FEATURE_COLUMNS)
     return FEATURE_COLUMNS + junction_columns(network) + (NEIGHBOUR_COLUMNS if neighbours else [])
+
+
+def sequence_columns(length: int) -> list[str]:
+    """``seq_<channel>_<k>``: the channel's value k minutes before minute t (k = 0 is minute t itself)."""
+    return [f"seq_{c}_{k}" for c in SEQUENCE_CHANNELS for k in range(length)]
 
 
 def target_columns(horizons: Sequence[int]) -> list[str]:
@@ -151,7 +158,12 @@ def build_features(obs: pd.DataFrame, horizons: Sequence[int] = (5, 15), with_ta
     if is_network(network):
         _add_network_features(out, network)
 
-    out.loc[~enough, LAG_COLUMNS] = np.nan
+    # The last ``history_minutes`` minutes as they are, for sequence models (same rows as every other model).
+    seq_cols = sequence_columns(history_minutes)
+    out = pd.concat([out, pd.DataFrame({f"seq_{c}_{k}": lag(c, k) for c in SEQUENCE_CHANNELS
+                                        for k in range(history_minutes)}, index=df.index)], axis=1)
+
+    out.loc[~enough, LAG_COLUMNS + seq_cols] = np.nan
 
     if with_targets:
         for h in horizons:

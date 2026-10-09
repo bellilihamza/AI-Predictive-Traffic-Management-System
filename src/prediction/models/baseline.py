@@ -35,6 +35,10 @@ class ForecastModel(ABC):
     def params(self) -> dict[str, Any]:
         return {}
 
+    def input_columns(self, features: Sequence[str]) -> list[str]:
+        """Columns of the feature frame this model reads (the tabular ``features`` by default)."""
+        return list(features)
+
 
 class PersistenceModel(ForecastModel):
     """'Nothing changes': next h minutes look like the last h minutes / the current minute."""
@@ -148,15 +152,24 @@ class SklearnModel(ForecastModel):
 
 def make_models(random_state: int = 42, ridge_alpha: float = 1.0,
                 rf_params: dict[str, Any] | None = None,
-                features: Sequence[str] = FEATURE_COLUMNS) -> list[ForecastModel]:
-    """The candidate models compared in training (the regressors use ``features``)."""
+                features: Sequence[str] = FEATURE_COLUMNS, history_minutes: int = 15) -> list[ForecastModel]:
+    """The candidate models compared in training (the regressors use ``features``).
+
+    LSTM and GRU (``src/prediction/models/lstm.py``) are added last, and only when PyTorch is installed.
+    """
     rf_params = {"n_estimators": 100, "max_depth": 14, "min_samples_leaf": 5, **(rf_params or {})}
-    return [
+    models: list[ForecastModel] = [
         PersistenceModel(),
         HistoricalAverageModel(),
         SklearnModel("ridge", make_pipeline(StandardScaler(), Ridge(alpha=ridge_alpha)), features),
         SklearnModel("random_forest", RandomForestRegressor(random_state=random_state, n_jobs=-1, **rf_params),
                      features),
     ]
+    from src.prediction.models.lstm import RecurrentForecastModel, torch_available
+
+    if torch_available():
+        models += [RecurrentForecastModel(cell, features, seq_len=history_minutes, random_state=random_state)
+                   for cell in ("lstm", "gru")]
+    return models
 
 
