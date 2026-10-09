@@ -3,5 +3,6 @@ extends: aicity21_cam_5
 name: aicity21_cam_5_dawn
 description: "AIC21 Track 1 cam_5 at dawn"
 video: datasets/external/aicity2021/Dataset_A/cam_5_dawn.mp4
+start_time: "2018-04-11T05:00:24"   # the video's on-screen overlay reads 4/11/2018 5:00:24 AM
 aicity:
   video_id: 12                      # list_video_id.txt

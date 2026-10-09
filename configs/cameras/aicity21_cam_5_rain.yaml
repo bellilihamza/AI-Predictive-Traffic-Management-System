@@ -3,5 +3,7 @@ extends: aicity21_cam_5
 name: aicity21_cam_5_rain
 description: "AIC21 Track 1 cam_5 in rain"
 video: datasets/external/aicity2021/Dataset_A/cam_5_rain.mp4
+# The rain clip has no on-screen time: its recording time is unknown, so start_time stays the one
+# inherited from aicity21_cam_5 and its timestamps are a label only.
 aicity:
   video_id: 13                      # list_video_id.txt

@@ -22,7 +22,9 @@ Challenge 2021 Track 1 cam_5 1-minute sample, the only clip with ground truth. W
 4-core laptop CPU it counts **82 of the 96 vehicles, with a 25.0 % per-movement error**
 (section 6, including the failure cases). On cam_7, a second junction without ground truth, the
 first 5 minutes give plausible main-road counts, but its approach measurements are unreliable
-(occlusion, id switches; section 6.4). cam_5 full / dawn / rain have not been evaluated yet.
+(occlusion, id switches; section 6.4). On cam_5 at dawn and in rain (5 minutes each, no ground
+truth) the traffic pattern holds, but more tracks are left unassigned: 30 % and 34 %, against 22 %
+by day (section 6.5).
 
 ## 1. Modules
 
@@ -294,9 +296,72 @@ on this camera:
 * the thin ROI band cuts trajectories short, so many cover only part of an arrow;
 * far vehicles near the top are small.
 
+### 6.5 cam_5 at dawn and in rain (no ground truth)
+
+Two 5-minute clips (3 000 frames, 10 fps) of the same cam_5 view. Fixed objects shift by ≤ 4 px
+against the daytime video, so the zones, re-traced lines and stop lines were used unchanged. The
+dawn clip's on-screen time reads 4/11/2018 5:00:24 AM: a different day, with the low sun in the
+upper right of the picture (lens flare) and a darker image. The rain clip has a wet, reflective road
+and no on-screen time. Traffic is lighter than in the daytime sample. There is no ground truth, so
+the clips are compared with the daytime sample for pattern, not accuracy.
+
+| Clip | fps | Tracks | Counted | Unassigned | Unassigned share | Counted / min | Cars / trucks | Shadow phase changes |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Day sample (1 min, labelled) | 6.5 | 189 | 82 | 23 | 22 % | 83 | 80 / 2 | 3 |
+| Dawn (5 min) | 4.4 | 426 | 143 | 61 | 30 % | 29 | 134 / 9 | 24 |
+| Rain (5 min) | 9.0 | 589 | 204 | 103 | 34 % | 41 | 189 / 15 | 15 |
+
+Speed varies with machine load, as before.
+
+Share of counted vehicles per movement (%):
+
+| Clip | m1 | m2 | m3 | m4 | m5 | m6 | m7 | m8 | m9 | m10 | m11 | m12 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Day sample | 0 | 5 | 15 | 17 | 23 | 0 | 2 | 0 | 0 | 0 | 37 | 1 |
+| Dawn | 1 | 8 | 10 | 17 | 17 | 3 | 6 | 5 | 0 | 0 | 23 | 8 |
+| Rain | 5 | 7 | 5 | 13 | 25 | 3 | 4 | 4 | 1 | 0 | 28 | 4 |
+
+The same structure holds in all three: the main road's two through movements (m11, m5) and the m4
+turn carry most of the traffic. The share of tracks left unassigned rises from 22 % to 30 %
+(dawn) and 34 % (rain).
+
+The pipeline has two separate outputs, and they must not be confused:
+* **movement counts** (AI City counter): one count per completed trajectory assigned to a
+  movement. This is what is scored on the labelled sample;
+* **zone arrivals and throughput** (`ZoneMapper`): one arrival per tracker id entering an approach
+  zone. They feed the `TrafficState` the shadow controller reads.
+
+Per leg, counted on its movements / zone arrivals / zone throughput:
+
+| Clip | north | south | east | west |
+|---|---|---|---|---|
+| Dawn | 55 / 71 / 28 | 45 / 66 / 44 | 15 / **43** / 14 | 28 / 40 / 20 |
+| Rain | 83 / 72 / 33 | 67 / 92 / 69 | 19 / **52** / 20 | 35 / 32 / 9 |
+
+**The east-zone arrivals are inflated**: 2.7–2.9× the vehicles counted on the east leg's movements,
+against 0.9–1.5× on the other legs. Duplicate tracks around the signal pole at the east stop line
+contribute to this:
+* in the annotated frames, the pole splits a vehicle into two boxes, or a second box sits inside
+  the first;
+* measured on the same detections, 42–51 % of the track ids that enter the east zone are in a
+  pair with one box ≥ 90 % inside another. Those pairs sit at the stop line (mean ground point
+  ≈ (1000–1040, 500–550)). In the daytime sample it was 6 of the 7 east-zone ids.
+
+Nested duplicates are also common in the far north and west queues at dawn and in rain (21–49 % of
+their ids), so they are not specific to the pole. How much of the east inflation they explain is
+not quantified. By day the same pole also caused id switches (section 6.2).
+
+**Failure cases** (annotated frames):
+* **duplicate boxes on one vehicle**: a flatbed truck at dawn, and vehicles at the east stop line
+  next to the signal pole (two boxes, so two tracks for one vehicle);
+* **missed dark vehicles** on the wet road in rain;
+* no false boxes were seen in the dawn sun-glare region or on rain reflections in the frames
+  checked. That was only a check of individual frames, not a complete review.
+
 **Not done yet**:
-* cam_5 full / dawn / rain, the rest of cam_7, and cam_7 dawn / rain (no configs). With no ground
-  truth they can only be judged by eye, by rate and by speed;
+* the rest of cam_5 full (needs a start-frame option, to skip the scored minute and the tracing
+  window), the rest of cam_7, and cam_7 dawn / rain (no configs). With no ground truth they can
+  only be judged by eye, by rate and by speed;
 * a per-camera matching tolerance, which re-tracing cam_7's lines would need;
 * the SUMO-trained forecaster on camera minute rows, as an illustration of the domain shift.
 

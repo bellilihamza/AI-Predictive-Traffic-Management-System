@@ -14,7 +14,7 @@ The project is built in milestones (spec §0, §88–92a). **Current status: mil
 | 1 | SUMO intersection + TraCI + `TrafficState` + fixed & adaptive controllers + safety layer + metrics | ✅ done |
 | 2 | Tuned fixed baseline + synthetic history (SQLite) + prediction models + predictive controller | ✅ done |
 | 3 | PPO controllers (`rl`, `rl_pred`) behind the safety layer + comparison | ✅ done |
-| 4 | YOLO + tracking → `TrafficState` from video | pipeline built and tested; real AI City cam_5 sample: 82 of 96 vehicles counted (25 % per-movement error); cam_7 checked for plausibility only; other videos not evaluated yet |
+| 4 | YOLO + tracking → `TrafficState` from video | pipeline built and tested; real AI City cam_5 sample: 82 of 96 vehicles counted (25 % per-movement error); cam_7 and cam_5 dawn / rain checked for plausibility only (no ground truth) |
 | 5 | Dashboard + API ✅ · 2×2 multi-intersection grid with coordination and neighbour features ✅ · advanced prediction (LSTM/GRU), multi-agent RL: not started | partly done |
 | 6 | Emergency vehicle priority & green corridors (ambulance, fire truck, police) through the safety layer, single intersection and grid | ✅ done in simulation (emergency-aware RL and camera detection: not done) |
 
