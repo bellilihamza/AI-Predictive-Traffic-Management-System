@@ -113,7 +113,8 @@ each scored against the 96-vehicle ground truth, then documented the results:
 | `7330841` | `ZoneMapper` counts arrivals / crossings once per tracker id (ByteTrack re-emits lost ids); east arrivals 22 → 7. |
 | `2c6711c` | Real results in `docs/vision.md` §6, PROJECT_SPEC §0, README, this handoff. |
 | `c63c266` | cam_7 evaluation (first 5 min, no ground truth) in `docs/vision.md` §6.4; no code or config change. |
-| (config + docs) | cam_5 dawn / rain evaluated (no ground truth, §6.5); dawn `start_time` from its on-screen overlay, rain's time marked unknown. |
+| `9a4a385` | cam_5 dawn / rain evaluated (no ground truth, §6.5); dawn `start_time` from its on-screen overlay, rain's time marked unknown. |
+| (code + docs) | `suppress_nested` in `tracker.py` (setting `vision.nested_box_suppression: 0.9`): a tracked box ≥ 90 % inside another is not passed on. cam_5 sample unchanged (82 / error 24, `counts.txt` identical), unassigned 23 → 21; east-zone inflation reduced only partly (§6.6). |
 
 ## G. Exact point where work stopped
 
@@ -121,7 +122,8 @@ All fixes above are committed and pushed; the working tree is clean apart from t
 `models/prediction/*_v2` folders (see J.1). The real results are in `docs/vision.md` §6. cam_7
 (first 5 minutes) has been run and judged for plausibility only (§6.4): its config was kept as
 digitised, because re-tracing its lines failed. cam_5 dawn and rain (5 minutes each) have been run
-and judged the same way (§6.5). The rest of cam_5 full has not been processed: that is the next task
+and judged the same way (§6.5). Nested duplicate boxes are now suppressed after tracking (§6.6).
+The rest of cam_5 full has not been processed: that is the next task
 (section Q). There are still **no ground-truth results for anything but the 1-minute cam_5
 sample; do not report any**.
 
@@ -191,7 +193,7 @@ minutes): occlusion by trees and id switches.
 
 Last full run, locally (Windows 11, Python 3.12.10, system SUMO 1.27.1 plus `eclipse-sumo` /
 `libsumo` 1.28.0 wheels in `.venv`, ultralytics 8.4.174, torch 2.14.1 CPU, trained models present,
-AIC21 files present): **255 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
+AIC21 files present): **257 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
 Frontend: lint/build OK, 5 Playwright tests passed (last run in the emergency milestone, cloud).
 
 | Location | Content |
@@ -216,7 +218,8 @@ Markers (auto-skip when the dependency is missing): `sumo`, `rl`, `vision`.
 * Latest commits:
 
 ```text
-(docs)  Vision: cam_5 dawn / rain evaluation; dawn start time from its overlay
+(code)  Vision: suppress nested duplicate boxes after tracking
+9a4a385 Vision: cam_5 dawn / rain evaluation; dawn start time from its overlay
 c63c266 Vision docs: cam_7 evaluation (first 5 minutes, no ground truth)
 2c6711c Vision docs: real cam_5 results, method, failure cases; handoff update
 7330841 Vision: count zone arrivals and crossings once per tracker id
@@ -318,7 +321,7 @@ counts → `evaluate_counting.py`.
 | `geometry.py` | `point_in_polygon`, `segments_intersect`, `ground_point` (bottom-centre of a box), `point_polyline_distance`. |
 | `camera.py` | `ApproachZone` (polygon, optional 2-point stop line, capacity), `AICityFiles` (roi, movements JSON, inline `movement_lines`, ground_truth, video_id, `movement_approach`), `CameraConfig` (video, intersection_id, start_time, approaches, metres_per_pixel, fps override, data_label), `parse_camera`, `load_camera` (by name in `configs/cameras/` or path; supports `extends:` with deep merge, cycle check). |
 | `detector.py` | `load_yolo` (weights into `models/vision/`, raises `VisionModelUnavailableError`), `YoloDetector`, COCO class filtering (car, motorcycle, bus, truck). |
-| `tracker.py` | `Track(id, cls, bbox)`, `Tracker` protocol, `YoloTracker` = ultralytics `model.track(persist=True, tracker="bytetrack.yaml")`. |
+| `tracker.py` | `Track(id, cls, bbox)`, `Tracker` protocol, `YoloTracker` = ultralytics `model.track(persist=True, tracker="bytetrack.yaml")`, output filtered by `suppress_nested` (a box ≥ `nested_box_suppression` = 0.9 inside another is dropped; the less confident of two twins). |
 | `lane_mapper.py` | `ZoneMapper`: tracks → per-approach vehicle count, queue (stopped < 5 km/h), stopped vehicles, waiting time, average speed (metres_per_pixel), density (count / capacity), arrivals (first time in a zone), throughput (stop-line crossing, or leaving the zone without a stop line). A track dropped after `lost_track_s` is remembered, so an id that ByteTrack re-emits keeps its arrivals, crossings and waiting time (once per id per zone). |
 | `aicity.py` | `load_roi`, `load_movements` (LabelMe JSON), `camera_movements` (inline lines first), `assign_movement` (the line's vertices projected onto the track must advance along it; score = their mean distance, max 75 px), `retrace_movements` (lines re-traced as the median of their member tracks, seeded by the current lines; a line is kept only while its own seed still matches it best), `MovementCounter` (ROI filter, lost after 10 frames, ≥3 points, ≥30 px), class map car/motorcycle → 1, bus/truck → 2, `write_counts`, `read_counts` (submission format and AIC21 CSV with header), `count_accuracy`. |
 | `video_processor.py` | `VideoReader` (OpenCV, stride, raises `VideoReadError`), `ShadowSignal` (controller + safety layer, advisory, `signal_observed=false`), `VideoTrafficSource` (states per second, stats, try/finally cleanup). |
@@ -326,7 +329,8 @@ counts → `evaluate_counting.py`.
 Vision settings (`configs/default.yaml: vision`): `model: yolo11n.pt`, `models_dir: models/vision`,
 `classes: [car, motorcycle, bus, truck]`, `confidence: 0.3`, `image_size: 640`, `device: cpu`,
 `tracker: bytetrack.yaml`, `frame_stride: 1`, `stopped_speed_kmh: 5.0`, `speed_window_s: 1.0`,
-`lost_track_s: 1.0`, `cameras_dir: configs/cameras`. `process_video.py --model <weights>
+`lost_track_s: 1.0`, `nested_box_suppression: 0.9` (`null` = off), `cameras_dir: configs/cameras`.
+`process_video.py --model <weights>
 --frame-stride N` overrides the model and stride for one run (`src.config.vision_overrides`);
 there is no env override.
 
@@ -429,6 +433,9 @@ Measured: cam_5 sample (real video) 4.7–9.7 processed frames/s for `yolo11n` +
   contribute: 42–51 % of east-zone ids are in a nested-box pair there. Nested duplicates also occur
   in the far north and west queues, so their exact share of the inflation is not quantified. Dark
   vehicles are missed in rain.
+* Nested-box suppression (§6.6), on identical detections: cam_5 sample unchanged (82 / error 24),
+  unassigned 23 → 21; east arrivals ÷ east-leg counts: dawn 3.5× → 3.1×, rain 2.8× → 2.2×; cam_7
+  approach arrivals unchanged. The 3 counts that disappeared were duplicates of counted vehicles.
 * Nothing measured on the rest of cam_5 full. **Do not invent metrics.**
 
 ## Emergency vehicle priority (milestone 6, complete in simulation; do not redo)
@@ -517,7 +524,7 @@ python scripts/generate_history.py --network grid --weeks 5 --workers 4
 python -m src.prediction.train --network grid
 
 # 4. tests
-python -m pytest -q                                   # last local run: 255 passed (AIC21 files present)
+python -m pytest -q                                   # last local run: 257 passed (AIC21 files present)
 python -m pytest -q -m "not sumo"                     # quick run without SUMO
 python -m pytest -q tests/unit/test_vision.py tests/integration/test_aicity21_data.py -rs
 
@@ -576,7 +583,8 @@ forecasting models were trained on SUMO data, so the predictive controller is re
    run e.g. frames 6900–9900 with `--annotate` and report as in §6.5. No accuracy numbers.
 4. Optional, separate and tested: a per-camera matching tolerance (cam_5 must keep 82 counted /
    error 24; then retry the cam_7 re-trace), one line per lane for wide movements (cam_5 m11), a
-   cam_4 config; handling of duplicate boxes / split vehicles at the cam_5 east signal pole.
+   cam_4 config; the remaining cam_5 east-zone inflation (2.2–3.1× after nested-box suppression:
+   split vehicles at the signal pole and id switches; re-identification would be needed).
 5. Document the results (including bad ones) in `docs/vision.md` §6; commit code/config/docs only.
 
 ## R. Must NOT redo
@@ -591,7 +599,8 @@ forecasting models were trained on SUMO data, so the predictive controller is re
   was tried and rejected (it dropped a queued, occluded vehicle).
 * The cam_7 check: geometry matches the real frame; a re-trace with the cam_5 settings was tried on
   frames 2400–7200 and rejected (drift); the first 5 minutes are documented in §6.4.
-* The cam_5 dawn / rain runs (§6.5).
+* The cam_5 dawn / rain runs (§6.5) and nested-box suppression (§6.6); class-agnostic NMS alone
+  would not help (most nested pairs are the same class).
 * The cam_5 / cam_7 configs (adjust coordinates only if the real frame shows a mismatch).
 * Fetching small dataset files via Drive in the cloud; the dataset facts in "Dataset status".
 * Do not rewrite history, force-push or delete existing work. Do not open a PR unless asked.
@@ -614,7 +623,7 @@ repository's configured author, without a Claude co-author line.
    feature/ai-traffic-prediction, in sync with origin.
 2. Verify the environment (.venv, requirements, sumo --version, trained models present or
    regenerate them as in section P) and the AIC21 files under datasets/external/aicity2021/.
-3. Run python -m pytest -q and report the exact result (last: 255 passed).
+3. Run python -m pytest -q and report the exact result (last: 257 passed).
 4. Re-run the cam_5 sample once (process_video.py --camera aicity21_cam_5_sample, then
    evaluate_counting.py) and confirm it still gives 82 counted, error 24, before changing anything.
 5. Do section Q: the rest of cam_5 full (add --start-frame first, with a test), with annotated

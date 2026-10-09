@@ -216,6 +216,22 @@ def test_retrace_keeps_rare_movements_on_their_seed():
     assert all(assign_movement(lines[m], seeds) == m for m in lines)          # each still follows its seed
 
 
+def test_nested_duplicate_boxes_are_suppressed():
+    from src.vision.tracker import suppress_nested
+
+    outer = Track(1, "truck", (100, 100, 300, 250), 0.6)
+    inner = Track(2, "car", (150, 140, 260, 240), 0.8)            # entirely inside the truck's box
+    neighbour = Track(3, "car", (280, 120, 420, 250), 0.7)        # queue neighbour: partly overlapping
+    assert suppress_nested([outer, inner, neighbour]) == [outer, neighbour]
+    same_class = Track(4, "car", (105, 105, 290, 245), 0.9)       # car inside car
+    assert suppress_nested([Track(5, "car", (100, 100, 300, 250), 0.5), same_class]) == [
+        Track(5, "car", (100, 100, 300, 250), 0.5)]
+    twin = Track(6, "car", (101, 101, 299, 249), 0.4)             # same box, other class, lower confidence
+    assert suppress_nested([twin, outer]) == [outer]
+    assert suppress_nested([]) == [] and suppress_nested([inner]) == [inner]
+    assert suppress_nested([outer, inner], None) == [outer, inner]   # disabled
+
+
 def test_aicity_template_parses():
     from src.vision.camera import load_camera
 

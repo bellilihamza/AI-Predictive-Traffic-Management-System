@@ -210,7 +210,8 @@ def main() -> None:
         "run_id": run_id, "camera": camera.name, "video": str(camera.video),
         "camera_config": str(Path(args.camera).resolve()) if Path(args.camera).suffix
         else str(cfg.vision.cameras_dir / f"{args.camera}.yaml"), "data_label": camera.data_label, "shadow_note": SHADOW_NOTE,
-        "model": cfg.vision.model, "tracker": cfg.vision.tracker, "shadow_controller": args.controller,
+        "model": cfg.vision.model, "tracker": cfg.vision.tracker,
+        "nested_box_suppression": cfg.vision.nested_box_suppression, "shadow_controller": args.controller,
         "video_seconds": seconds, "fps_video": stats.fps_video, "frames_decoded": stats.frames_decoded,
         "frames_processed": stats.frames_processed, "frame_stride": cfg.vision.frame_stride,
         "processing_seconds": round(stats.processing_seconds, 1),

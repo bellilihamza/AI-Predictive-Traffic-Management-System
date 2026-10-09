@@ -23,6 +23,40 @@ class Track:
     conf: float = 1.0
 
 
+def _inside(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    """Fraction of box ``a``'s area that lies inside box ``b``."""
+    area = (a[2] - a[0]) * (a[3] - a[1])
+    if area <= 0:
+        return 0.0
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return ix * iy / area
+
+
+def suppress_nested(tracks: list[Track], max_inside: float | None = 0.9) -> list[Track]:
+    """Tracks without nested duplicates: a box lying ``max_inside`` or more inside another box is dropped.
+
+    YOLO's NMS compares boxes by IoU, so a small box inside a larger one (a second box on part of
+    the same vehicle) survives it, of the same class or not. Of two such boxes the smaller one is
+    dropped; of two nearly identical boxes (each inside the other) the less confident one. ``None``
+    disables the filter.
+    """
+    if max_inside is None or len(tracks) < 2:
+        return list(tracks)
+    dropped: set[int] = set()
+    for i, a in enumerate(tracks):
+        for j in range(i + 1, len(tracks)):
+            b = tracks[j]
+            a_in_b, b_in_a = _inside(a.bbox, b.bbox), _inside(b.bbox, a.bbox)
+            if a_in_b >= max_inside and b_in_a >= max_inside:
+                dropped.add(i if a.conf < b.conf else j)
+            elif a_in_b >= max_inside:
+                dropped.add(i)
+            elif b_in_a >= max_inside:
+                dropped.add(j)
+    return [t for k, t in enumerate(tracks) if k not in dropped]
+
+
 class Tracker(Protocol):
     def update(self, frame: Any) -> list[Track]: ...
 
@@ -51,6 +85,7 @@ class YoloTracker:
         if boxes is None or boxes.id is None:
             return []
         names = result.names
-        return [Track(int(i), names[int(c)], tuple(float(v) for v in xyxy), float(conf))
-                for i, c, xyxy, conf in zip(boxes.id.tolist(), boxes.cls.tolist(), boxes.xyxy.tolist(),
-                                            boxes.conf.tolist())]
+        tracks = [Track(int(i), names[int(c)], tuple(float(v) for v in xyxy), float(conf))
+                  for i, c, xyxy, conf in zip(boxes.id.tolist(), boxes.cls.tolist(), boxes.xyxy.tolist(),
+                                              boxes.conf.tolist())]
+        return suppress_nested(tracks, self.cfg.nested_box_suppression)

@@ -58,3 +58,13 @@ def test_vision_overrides():
     for bad in ({"frame_stride": 0}, {"model": " "}):
         with pytest.raises(ConfigurationError):
             vision_overrides(base, **bad)
+
+
+def test_nested_box_suppression_setting(tmp_path):
+    from src.config import VisionConfig
+
+    assert load_config(env={}).vision.nested_box_suppression == 0.9 == VisionConfig().nested_box_suppression
+    text = DEFAULT_CONFIG_PATH.read_text(encoding="utf-8").replace("nested_box_suppression: 0.9", "nested_box_suppression: null")
+    off = tmp_path / "off.yaml"
+    off.write_text(text, encoding="utf-8")
+    assert load_config(off, env={}).vision.nested_box_suppression is None

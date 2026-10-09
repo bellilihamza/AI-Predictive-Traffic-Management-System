@@ -164,6 +164,7 @@ vision:
   device: cpu
   tracker: bytetrack.yaml
   frame_stride: 1               # process every n-th frame
+  nested_box_suppression: 0.9   # drop a tracked box lying >= 90 % inside another (duplicate); null = off
   stopped_speed_kmh: 5.0        # tracked vehicle slower than this counts as stopped (queue)
   speed_window_s: 1.0
   lost_track_s: 1.0

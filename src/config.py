@@ -275,6 +275,7 @@ class VisionConfig:
     device: str = "cpu"
     tracker: str = "bytetrack.yaml"         # ultralytics tracker config
     frame_stride: int = 1                   # process every n-th frame
+    nested_box_suppression: float | None = 0.9   # drop a tracked box lying this much inside another; None = off
     stopped_speed_kmh: float = 5.0          # below this a tracked vehicle counts as stopped
     speed_window_s: float = 1.0             # displacement window for speed estimates
     lost_track_s: float = 1.0               # a track unseen this long is dropped

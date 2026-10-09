@@ -31,7 +31,7 @@ by day (section 6.5).
 | Module | Responsibility |
 |---|---|
 | `detector.py` | `YoloDetector`: vehicles in one image (car, motorcycle, bus, truck), with class and confidence. |
-| `tracker.py` | `Track` (stable id per vehicle); `YoloTracker`: YOLO + ByteTrack via ultralytics. Any object with `update(frame)` / `reset()` can replace it. |
+| `tracker.py` | `Track` (stable id per vehicle); `YoloTracker`: YOLO + ByteTrack via ultralytics, with nested duplicate boxes suppressed (`suppress_nested`, section 6.6). Any object with `update(frame)` / `reset()` can replace it. |
 | `camera.py` | Camera configuration (`configs/cameras/<name>.yaml`): video, approach polygons, stop lines, scale, AI City files. |
 | `lane_mapper.py` | `ZoneMapper`: tracks → per-approach `DirectionState`s. |
 | `aicity.py` | AI City Track 1 ROI / movement loaders, per-movement counting, a simplified accuracy measure. |
@@ -348,8 +348,10 @@ contribute to this:
   ≈ (1000–1040, 500–550)). In the daytime sample it was 6 of the 7 east-zone ids.
 
 Nested duplicates are also common in the far north and west queues at dawn and in rain (21–49 % of
-their ids), so they are not specific to the pole. How much of the east inflation they explain is
-not quantified. By day the same pole also caused id switches (section 6.2).
+their ids), so they are not specific to the pole. Suppressing them (section 6.6) lowers the east
+ratio only partly: 3.5× → 3.1× at dawn and 2.8× → 2.2× in rain, on a replay of the same
+detections. They are one cause of the inflation, not the whole of it. By day the same pole also
+caused id switches (section 6.2).
 
 **Failure cases** (annotated frames):
 * **duplicate boxes on one vehicle**: a flatbed truck at dawn, and vehicles at the east stop line
@@ -365,6 +367,50 @@ not quantified. By day the same pole also caused id switches (section 6.2).
 * a per-camera matching tolerance, which re-tracing cam_7's lines would need;
 * the SUMO-trained forecaster on camera minute rows, as an illustration of the domain shift.
 
+### 6.6 Nested duplicate boxes (suppressed since this change)
+
+Sections 6.1–6.5 were measured without this filter.
+
+**The problem.** YOLO's NMS compares boxes by IoU. A second, smaller box on part of the same
+vehicle has a low IoU with the full box, so both survive. Most such pairs are the same class
+(car inside car: 2 130 of 2 631 pairs at dawn, 95 of 107 by day), so class-agnostic NMS would not
+remove them.
+
+**The filter.** `suppress_nested` (`src/vision/tracker.py`), applied to `YoloTracker`'s output:
+* a tracked box lying ≥ 90 % inside another box in the same frame is not passed on;
+* of two near-identical boxes, the less confident one is dropped;
+* ByteTrack's own state is unchanged;
+* the setting is `vision.nested_box_suppression: 0.9` (`null` = off), recorded in `summary.json`.
+  The 0.9 was fixed before the evaluation, not tuned.
+
+**Before / after on identical saved detections** (offline replay; exact, because the filter runs
+after the tracker):
+
+| Clip | Boxes removed | Track ids | Counted | Unassigned | East zone arrivals ÷ east-leg movement counts |
+|---|---:|---:|---:|---:|---|
+| cam_5 sample (labelled) | 107 | 189 → 186 | 82 → 82 | 23 → 21 | 3.5× → 3.0× |
+| cam_5 dawn | 2 460 | 426 → 401 | 143 → 142 | 30 % → 28 % | 3.5× → 3.1× |
+| cam_5 rain | 683 | 589 → 530 | 204 → 204 | 34 % → 32 % | 2.8× → 2.2× |
+| cam_7, first 5 min | 1 204 | 2 020 → 1 883 | 237 → 235 | 91 → 90 | 4.8× → 4.8× |
+
+* **Labelled sample (the gate):** the real pipeline run gives **82 of 96 counted, error 24
+  (25.0 %), RMSE 0.59**, unchanged; `counts.txt` is byte-identical to the run without the filter.
+  Unassigned tracks fall 23 → 21, and zone arrivals change south 43 → 42 and east 7 → 6.
+* **No real vehicle was found removed.**
+  * All 3 counts that disappeared were duplicate counts: in each case the box containing the
+    removed one belongs to a track counted on the same movement (cam_7 m8 ×2, dawn m7 ×1).
+  * The 2 cam_7 "trucks" that disappeared were truck-labelled boxes inside vehicles counted as
+    cars. Which label is right cannot be checked without ground truth.
+  * Annotated frames show the removed boxes as second boxes on the dawn flatbed truck, on the
+    pickup at the east pole, and nearly identical twins on cam_7.
+* **Rain:** one track changed movement (m5 → m4) because its path changed. That cannot be judged
+  without ground truth.
+* **What it does not fix:** the east inflation remains 2.2–3.1× on cam_5, and cam_7's approach
+  arrivals (occlusion by trees, id switches) are essentially unchanged.
+* `trace_movement_lines.py` also uses `YoloTracker`, so any re-trace from now on includes the
+  filter. The committed cam_5 lines were traced before it existed, so re-running that trace may
+  give slightly different lines.
+
 ## 7. Tests
 
 * `tests/unit/test_vision.py`:
@@ -377,7 +423,11 @@ not quantified. By day the same pole also caused id switches (section 6.2).
   * line re-tracing: extension to the exit across lanes, rare movements keeping their seed;
   * the AIC21 camera configs: 12 movements, one leg per approach, each line matched to itself, each
     stop line facing its leg's traffic.
-* `tests/unit/test_config.py`: the `--model` / `--frame-stride` overrides.
+* `tests/unit/test_config.py`: the `--model` / `--frame-stride` overrides and the
+  `nested_box_suppression` setting (default 0.9, `null` = off).
+* `tests/unit/test_vision.py` also covers `suppress_nested`: a nested box is removed whatever its
+  class, queue neighbours are kept, the less confident of two twins is removed, and the filter can
+  be turned off.
 * `tests/integration/test_aicity21_data.py`: runs only where the AIC21 files were downloaded
   (skipped otherwise): the ground-truth sample has 96 vehicles in 600 frames, and (`vision` marker)
   the full pipeline runs on the sample clip and is scored.
@@ -393,6 +443,13 @@ not quantified. By day the same pole also caused id switches (section 6.2).
 * One line per movement: wide multi-lane entries are only partly covered (cam_5 m11).
 * A pretrained COCO model (`yolo11n`) without fine-tuning: small, occluded, close-up and
   far-away vehicles are missed, and close-up trucks are often labelled "car".
+* Nested duplicate boxes are suppressed (section 6.6), but the cam_5 east-zone arrivals remain
+  inflated, 2.2–3.1× the east-leg movement counts at dawn and in rain (split vehicles at the
+  signal pole, id switches).
+* The filter can change a trajectory, and so the movement it is assigned to: one rain track moved
+  from m5 to m4. Without ground truth it cannot be checked which is right.
+* Movement lines re-traced from now on include the filter. The committed cam_5 lines were traced
+  without it.
 * There is no re-identification: a vehicle that gets a new tracker id after an occlusion is
   counted again in the approach measurements.
 * Only one minute of real video has ground truth, so the accuracy figures come from the clip that
