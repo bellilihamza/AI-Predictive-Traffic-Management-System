@@ -27,6 +27,14 @@
    (`requirements-dev.txt` also installs `eclipse-sumo`, which bundles SUMO
    binaries; on Windows this is optional if SUMO is already installed.)
 
+   To get exactly the versions behind the documented results, add the constraints file to every
+   install: `pip install -r requirements.txt -c requirements-lock.txt` (likewise for the dev, RL and
+   vision requirements). It pins what is installed and installs nothing by itself.
+
+   If `PYTHONPATH` points at a system SUMO's `tools` folder (the Windows installer can set it),
+   `traci` and `sumolib` are imported from that SUMO, not from the pip packages. Check with
+   `python -c "import traci; print(traci.__file__)"`.
+
 Optional reinforcement-learning extras (milestone 3):
 
 ```powershell

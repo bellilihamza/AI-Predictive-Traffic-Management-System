@@ -7,14 +7,16 @@ import pytest
 from src.config import load_config
 from src.control.safety import validate_sequence
 from src.traffic.state import SignalPhase
+from tests.conftest import with_tiny_forecaster
 
 pytestmark = pytest.mark.sumo
 
 
-def _run(scenario, controller="predictive", emergency=True, network="single", tmp_path=None, duration=900, seed=3):
+def _run(scenario, controller="predictive", emergency=True, network="single", tmp_path=None, duration=900, seed=3,
+         cfg=None):
     from src.simulation.scenario_runner import run_experiment
 
-    cfg = load_config(env={}).with_network(network)
+    cfg = (cfg or load_config(env={})).with_network(network)
     return run_experiment(controller, scenario, seed=seed, duration=duration, drain_limit=300, cfg=cfg,
                           output_root=tmp_path, emergency=emergency, write_timeseries=False, keep_tripinfo=False)
 
@@ -24,8 +26,9 @@ def _phases(result, junction):
 
 
 def test_ambulance_gets_a_safe_green_corridor(tmp_path):
-    base = _run("ambulance_single", emergency=False, tmp_path=tmp_path)
-    prio = _run("ambulance_single", emergency=True, tmp_path=tmp_path)
+    cfg = with_tiny_forecaster(load_config(env={}), tmp_path)    # predictive needs a forecaster; trained ones are git-ignored
+    base = _run("ambulance_single", emergency=False, tmp_path=tmp_path, cfg=cfg)
+    prio = _run("ambulance_single", emergency=True, tmp_path=tmp_path, cfg=cfg)
     # The baseline tracks the ambulance (metrics exist) but never changes a decision.
     assert base.metrics["ev_count"] == 1 and base.metrics["priority_windows"] == 0
     assert not any(json.loads(a["reason"]).get("rule") == "emergency_priority" for a in base.actions)

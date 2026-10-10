@@ -48,7 +48,9 @@ python scripts/generate_history.py --network grid --weeks 5 --workers 4  # -> da
 python -m src.prediction.train --network grid                             # with neighbour features
 ```
 
-Linux / CI: `pip install -r requirements-dev.txt` (bundles SUMO via `eclipse-sumo`).
+Linux / CI: `pip install -r requirements-dev.txt -c requirements-lock.txt` (bundles SUMO via `eclipse-sumo`;
+`requirements-lock.txt` pins the exact versions behind the documented results). GitHub Actions
+(`.github/workflows/ci.yml`) runs the tests and the dashboard lint / build / production audit on every push.
 See [`docs/setup.md`](docs/setup.md) for details.
 
 ## What milestone 1 contains

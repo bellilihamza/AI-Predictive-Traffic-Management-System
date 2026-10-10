@@ -14,6 +14,7 @@ from src.control.safety import validate_sequence
 from src.database.database import get_engine, init_db
 from src.database.repository import TrafficRepository
 from src.traffic.state import SignalPhase
+from tests.conftest import with_tiny_forecaster
 
 
 @pytest.fixture
@@ -39,6 +40,16 @@ def db_url(tmp_path):
 @pytest.fixture
 def client(db_url, tmp_path):
     app = create_app(load_config(env={}), database_url=db_url,
+                     network_urls={"grid": f"sqlite:///{tmp_path / 'grid.db'}"})
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def forecast_client(db_url, tmp_path):
+    """Like ``client``, with a small synthetic forecaster: the predictive controller needs one, and the
+    trained models are git-ignored (a fresh clone or CI has none)."""
+    app = create_app(with_tiny_forecaster(load_config(env={}), tmp_path), database_url=db_url,
                      network_urls={"grid": f"sqlite:///{tmp_path / 'grid.db'}"})
     with TestClient(app) as c:
         yield c
@@ -250,7 +261,8 @@ def test_live_emergency_corridor_on_the_grid(client):
 
 
 @pytest.mark.sumo
-def test_dispatch_an_emergency_vehicle_into_a_live_run(client):
+def test_dispatch_an_emergency_vehicle_into_a_live_run(forecast_client):
+    client = forecast_client
     r = client.post("/api/simulations/run", json={"controller": "predictive", "scenario": "normal", "duration": 900,
                                                    "speed": 30})
     assert r.status_code == 200

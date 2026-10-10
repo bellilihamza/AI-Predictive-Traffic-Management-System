@@ -70,6 +70,7 @@ video, and no result here comes from a real signal.
   as on the single intersection).
 
 **Key commits.**
+* `d63b16a` held-out validation set-up (frozen windows, blind labeller, window scorer);
 * `78d9131` final audit corrections to the docs;
 * `4fbc6ce` close milestone 4, grid forecaster unpinned, Experiments default, final handoff;
 * `ac264c5` `--start-frame`, cam_5 frames 6900–9900;
@@ -222,6 +223,7 @@ each scored against the 96-vehicle ground truth, then documented the results:
 | `ac264c5` | `--start-frame` on `process_video.py` (frames before it decoded and dropped, not seeked; times stay the video's; the shadow signal starts there). cam_5 frames 6900–9900 (5 min, never used before, no ground truth): 300 counted, 25 % unassigned (sample 20 %), 60 / min (per minute 45–80), same movement pattern, east-zone arrivals 2.5× the east-leg counts; failure cases: east pole, far north queue (`docs/vision.md` §6.7). cam_5 sample unchanged (82 / error 24, `counts.txt` byte-identical). |
 | `4fbc6ce` | Milestone 4 closed as complete with limitations; `configs/networks/grid.yaml` no longer pins `random_forest_grid_v1` (no weights in git), so grid `predictive` works with the newest grid model; the Experiments page opens on the newest run that compares controllers; e2e checks `marl` is unavailable on the single intersection; final status section. Frontend lint / build OK, 5 of 5 Playwright passed. |
 | `78d9131` | Audit corrections to the handoff, spec, README and vision docs (hashes for placeholders, Playwright account, measured vision speed 4.4–12.2 frames/s, simplified-measure caveat). |
+| `d63b16a` | Held-out validation set-up for cam_5 (`docs/vision.md` §6.8): 10 frozen one-minute windows, `events.csv` with both time stamps, `evaluate_counting.py --windows`, blind labeller `scripts/label_counts.py`, `--device`. No held-out labels or results yet. |
 
 ## G. Exact point where work stopped
 
@@ -315,6 +317,25 @@ passed (see "Final status"; Chromium via `CHROMIUM_PATH` where `npx playwright i
 
 Markers (auto-skip when the dependency is missing): `sumo`, `rl`, `vision`.
 
+**CI** (`.github/workflows/ci.yml`, GitHub Actions, every push to `feature/ai-traffic-prediction` and every
+pull request):
+* Python job, Ubuntu, Python 3.12: `pip install -r requirements-dev.txt -c requirements-lock.txt` (SUMO from
+  the `eclipse-sumo` / `libsumo` 1.28 wheels; no RL / vision extras, no trained models, histories or AIC21
+  data), then `pytest -q -rs`. RL, vision, AIC21-data and torch tests skip there.
+* Dashboard job, Node 24: `npm ci`, lint, build, `npm audit --omit=dev --audit-level=high`.
+* Not in CI: Playwright e2e (needs trained models and history databases) and the RL / vision tests:
+  run them locally.
+* Checked before the first push on a clean clone with a fresh venv of only the dev requirements and the
+  pip SUMO (local Windows, system SUMO hidden): 260 passed, 27 skipped, 0 failed. That run found two tests that silently
+  needed the git-ignored trained models (they ran the predictive controller): they now use a small synthetic
+  forecaster saved by `tests/conftest.py::save_tiny_forecaster`.
+* `requirements-lock.txt` is the `pip freeze` of the local `.venv` (Windows, Python 3.12.10) as a
+  constraints file.
+* npm audit: 5 high findings, all one chain in the lint toolchain (`braces` GHSA-vfj7-8cjw-p6xm via
+  `micromatch` / `fast-glob` / `eslint-config-next`, a dev dependency). `braces` 3.0.3 is the latest release
+  and npm's only offer is a major downgrade of `eslint-config-next` (incompatible with Next 16), so nothing
+  was changed. Production dependencies: 0 vulnerabilities.
+
 ## L. Git
 
 * Branch: `feature/ai-traffic-prediction` (pushed to `origin`; renamed on GitHub from
@@ -327,6 +348,7 @@ Markers (auto-skip when the dependency is missing): `sumo`, `rl`, `vision`.
 * Latest commits:
 
 ```text
+d63b16a Vision: held-out validation set-up for cam_5 (frozen windows, blind labeller, window scorer)
 78d9131 docs: final audit corrections to the handoff, spec, README and vision docs
 4fbc6ce Close milestone 4 with limitations; grid forecaster unpinned; final handoff
 ac264c5 Vision: --start-frame; cam_5 frames 6900-9900 evaluated (no ground truth)
@@ -349,7 +371,10 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 
 ## M. Files created / modified recently
 
-* Held-out validation set-up (latest commit): `src/vision/heldout.py` (new), `src/vision/labelling.py` (new),
+* CI and reproducibility (latest commit): `.github/workflows/ci.yml` (new), `requirements-lock.txt` (new),
+  `tests/conftest.py` (`save_tiny_forecaster`), `tests/simulation/test_emergency_sumo.py` and
+  `backend/tests/test_api.py` (predictive runs use it), `README.md`, `docs/setup.md`, this file.
+* Held-out validation set-up (`d63b16a`): `src/vision/heldout.py` (new), `src/vision/labelling.py` (new),
   `scripts/label_counts.py` (new), `configs/heldout/aicity21_cam_5_windows.yaml` (new, frozen),
   `src/vision/aicity.py` (ROI-exit frame, unassigned tracks, `write_events`), `scripts/process_video.py`
   (`events.csv`, `--device`), `scripts/evaluate_counting.py` (`--windows`), `src/config.py` (`device`
@@ -400,6 +425,8 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 * `requirements-rl.txt`: gymnasium, stable-baselines3, torch.
 * `requirements-vision.txt`: ultralytics (>=8.3,<9), opencv-python-headless, lap.
 * Dashboard: Node.js 20+ (`frontend/`), Playwright for e2e.
+* Locally `PYTHONPATH` points at the system SUMO's `tools` (1.27.1), so `traci` / `sumolib` and TraCI / GUI runs
+  use SUMO 1.27.1, while headless runs use the `libsumo` 1.28 wheel. CI uses the 1.28 wheels for everything.
 * Colab (optional, GPU): clone `-b feature/ai-traffic-prediction`, `mkdir -p datasets/external`, link the
   owner's Drive copy of the dataset as `datasets/external/aicity2021` (link not committed), check the
   sha256 of `cam_5.mp4` and of the local `yolo11n.pt` (`0ebbc80d…644ee1`) first, run with `--device cuda`,
@@ -655,7 +682,7 @@ python -c "from src.simulation.sumo_client import *; print('sumo client import o
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt -r requirements-vision.txt   # + requirements-rl.txt if wanted
+pip install -r requirements-dev.txt -r requirements-vision.txt -c requirements-lock.txt   # + requirements-rl.txt if wanted
 sumo --version; echo "$SUMO_HOME"
 ```
 
