@@ -28,8 +28,11 @@ export function ExperimentsView() {
   useEffect(() => {
     api.experiments().then((d) => {
       setData(d);
+      // Open on the newest test run that compares controllers (a run of one controller alone stays selectable).
       const tests = d.day_evaluations.filter((e) => e.split === "test");
-      const latest = tests[tests.length - 1] ?? d.day_evaluations[d.day_evaluations.length - 1];
+      const comparisons = tests.filter((e) => e.summary.length > 1);
+      const latest = comparisons[comparisons.length - 1] ?? tests[tests.length - 1]
+        ?? d.day_evaluations[d.day_evaluations.length - 1];
       if (latest) setSelected(latest.id);
     }).catch((e) => setError(e.message));
   }, []);

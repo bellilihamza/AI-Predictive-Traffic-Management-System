@@ -40,7 +40,7 @@ entries:
   eD: {junction: D, direction: east,  in_edge: eD_D, out_edge: D_eD}
   sD: {junction: D, direction: south, in_edge: sD_D, out_edge: D_sD}
 link_length_m: 300
-prediction_model: random_forest_grid_v1   # trained by: python -m src.prediction.train --network grid
+prediction_model: null   # e.g. random_forest_grid_v1; null = most recent model trained on this network (python -m src.prediction.train --network grid)
 
 # ---------------------------------------------------------------- demand
 # SYNTHETIC. Each entry uses the calendar profile of the side it enters from

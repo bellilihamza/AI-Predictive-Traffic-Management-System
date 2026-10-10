@@ -6,6 +6,8 @@ test("live dashboard runs a simulation and explains decisions", async ({ page })
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Live intersection" })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: /connected$/ })).toBeVisible({ timeout: 20_000 });
+  // Multi-agent RL runs on networks only.
+  await expect(page.getByLabel("Controller", { exact: true }).locator("option[value=marl]")).toHaveText(/unavailable/);
 
   // Start a synthetic test day at 07:15 with the predictive controller, fast.
   await page.getByLabel("Traffic", { exact: true }).selectOption("day");
@@ -51,7 +53,8 @@ test("network view shows every junction of the grid", async ({ page }) => {
   await diagram.getByRole("button", { name: /^Junction C/ }).click();
   await expect(page.getByRole("heading", { name: "Junction C" })).toBeVisible();
   await expect(page.getByLabel("Signal status")).toContainText("Predictive");
-  await expect(page.getByLabel("Traffic forecast")).toContainText("random_forest_grid", { timeout: 90_000 });
+  // the newest model trained on the grid (random forest or LSTM, whichever training selected)
+  await expect(page.getByLabel("Traffic forecast")).toContainText(/random_forest_grid|lstm_grid/, { timeout: 90_000 });
   await expect(page.getByLabel("Queue per approach over time").getByRole("application")).toBeVisible({ timeout: 30_000 });
   if (shots) await page.screenshot({ path: `${shots}/network.png`, fullPage: true });
 

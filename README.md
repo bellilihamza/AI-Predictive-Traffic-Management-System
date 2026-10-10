@@ -7,14 +7,14 @@ constraints. The full specification is in [`PROJECT_SPEC.md`](PROJECT_SPEC.md).
 **Continuing development?** Start with [`docs/PROJECT_HANDOFF.md`](docs/PROJECT_HANDOFF.md): current status,
 where work stopped, local setup and the next task.
 
-The project is built in milestones (spec §0, §88–92a). **Current status: milestones 1–3, 5 and 6 (emergency priority, in simulation) complete; milestone 4 (vision) partly done.**
+The project is built in milestones (spec §0, §88–92a). **Current status: all six milestones complete; milestone 4 (vision) with limitations, and milestone 6 in simulation only.**
 
 | Milestone | Content | Status |
 |---|---|---|
 | 1 | SUMO intersection + TraCI + `TrafficState` + fixed & adaptive controllers + safety layer + metrics | ✅ done |
 | 2 | Tuned fixed baseline + synthetic history (SQLite) + prediction models + predictive controller | ✅ done |
 | 3 | PPO controllers (`rl`, `rl_pred`) behind the safety layer + comparison | ✅ done |
-| 4 | YOLO + tracking → `TrafficState` from video | pipeline built and tested; real AI City cam_5 sample: 82 of 96 vehicles counted (25 % per-movement error); cam_7, cam_5 dawn / rain and 5 more daytime minutes of cam_5 checked for plausibility only (no ground truth) |
+| 4 | YOLO + tracking → `TrafficState` from video | ✅ done, with limitations: accuracy measured on one labelled minute only (real AI City cam_5 sample: 82 of 96 vehicles counted, error 24 = 25.0 %, RMSE 0.59); cam_7, cam_5 dawn / rain and 5 more daytime minutes of cam_5 checked for plausibility only (no ground truth, no accuracy claim); known misses at the east signal pole and in the far north queue (`docs/vision.md` §6) |
 | 5 | Dashboard + API ✅ · 2×2 multi-intersection grid with coordination and neighbour features ✅ · LSTM/GRU prediction ✅ (ties the random forest on synthetic demand) · multi-agent RL ✅ (shared policy on the grid; does not beat adaptive) | ✅ done |
 | 6 | Emergency vehicle priority & green corridors (ambulance, fire truck, police) through the safety layer, single intersection and grid | ✅ done in simulation (emergency-aware RL and camera detection: not done) |
 

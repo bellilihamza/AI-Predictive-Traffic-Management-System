@@ -13,6 +13,95 @@ licensed data, videos or large generated files.
 
 ---
 
+## Final status (2026-10-10)
+
+**All six milestones are complete.** Everything below is synthetic / simulated except the AI City
+video, and no result here comes from a real signal.
+
+| Milestone | Status |
+|---|---|
+| 1 SUMO + TraCI + `TrafficState` + fixed / adaptive + safety layer + metrics | complete |
+| 2 Webster baseline, synthetic history, forecasting, predictive controller | complete |
+| 3 PPO `rl` / `rl_pred` behind the safety layer | complete (does not beat adaptive: +5.2 % / +2.8 % wait) |
+| 4 YOLO + ByteTrack → zones → `TrafficState` from video | **complete, with limitations** (below) |
+| 5 Dashboard + API, 2×2 grid, LSTM / GRU, multi-agent RL | complete |
+| 6 Emergency priority and green corridors | complete, in simulation only |
+
+**Milestone 4 limitations.**
+* Accuracy is measured on **one labelled minute only** (cam_5 sample): **82 of 96 vehicles
+  counted, absolute per-movement error 24 (25.0 %), segment RMSE 0.59**, `yolo11n` on CPU.
+* cam_5 frames 6900–9900, cam_5 dawn / rain and cam_7's first 5 minutes were checked for
+  **plausibility only, without ground truth; they do not establish accuracy**.
+* Known failure cases:
+  * vehicles missed or occluded at the **east signal pole**, with inflated east-zone arrivals and
+    id switches;
+  * **under-detection in the far north queue** (2–3 of ≈ 6–10 vehicles boxed), so that queue is
+    undercounted.
+* The system does not detect every vehicle. Details: `docs/vision.md` §6.
+
+**Multi-agent RL (milestone 5), as measured.**
+* Policy `ppo_grid_v1`: one PPO policy shared by the 4 grid junctions; 1.2M junction steps, 50 min.
+* Held-out grid test week (7 days, same seeds as adaptive / predictive): **10.52 s mean wait
+  against adaptive 10.17 s, +3.4 %**, lower on 1 of 7 days.
+* Fairest controller (Jain 0.994).
+* One training seed and 7 test days: not statistically established (`docs/rl.md` §7,
+  `docs/experiments.md` §5.6).
+
+**Frontend verification** (local, Windows, Node 24.17, this commit's code):
+* `npm ci`: OK. npm reports 5 high-severity audit findings; they were not changed.
+* `npm run lint`: exit 0.
+* `npm run build`: exit 0.
+* `npx playwright test` (Playwright 1.56.1, 5 tests): **5 passed**.
+  * The first run failed 1 test: the Experiments page opened on the newest test run, the
+    marl-only one. Fixed: it now opens on the newest run that compares controllers.
+  * Playwright's installer stalled while unpacking Chromium 1194, so the run used that same
+    Chromium, unpacked by hand, through `CHROMIUM_PATH`.
+* Checked in the dashboard:
+  * `marl` is disabled ("unavailable") on the single intersection and enabled on the grid;
+  * adaptive and predictive are enabled on both.
+  * The e2e tests cover predictive (single and grid) and the switch to adaptive.
+* Before this commit, grid `predictive` was unavailable: `configs/networks/grid.yaml` pinned
+  `random_forest_grid_v1`, which git holds without weights. It is now unpinned (newest grid model,
+  as on the single intersection).
+
+**Key commits.**
+* (this commit) close milestone 4, grid forecaster unpinned, Experiments default, final handoff;
+* `ac264c5` `--start-frame`, cam_5 frames 6900–9900;
+* `47edf13` multi-agent RL;
+* `71aaa80` LSTM / GRU;
+* `61060c4` nested-box suppression;
+* `9a4a385` cam_5 dawn / rain;
+* `c63c266` cam_7;
+* `2c6711c` real cam_5 results;
+* `b576bb1` … `7330841` the cam_5 counting fixes;
+* `80d8df9` milestone 6.
+
+**Kept out of git on purpose (local only).**
+* `models/prediction/random_forest_v2`, `random_forest_v3` (single) and `random_forest_grid_v2`,
+  `lstm_grid_v1` (grid):
+  * these are local retrains, and by convention (J.1) retrained version folders are not committed;
+  * their weights are 0.04–154 MB;
+  * `random_forest_grid_v2` and `lstm_grid_v1` are the forecasters in `docs/experiments.md`
+    §5.5 / §5.6;
+  * regenerate them with `scripts/generate_history.py` + `python -m src.prediction.train
+    [--network grid]`.
+* SQLite histories (`datasets/traffic*.db`).
+* Per-run experiment folders (`experiments/**/runs/`, `experiments/vision/`).
+* AIC21 data and videos.
+* YOLO weights.
+
+**Optional work left.**
+* Vision:
+  * cam_5 frames 9900–18 000;
+  * a per-camera matching tolerance, then a cam_7 re-trace;
+  * one line per lane;
+  * a cam_4 config;
+  * re-identification.
+* RL: MARL with several seeds, a neighbour reward or communication.
+* Repository: commit signing; a `main` branch / PR.
+
+---
+
 ## A. Project objective
 
 An AI traffic-light system that learns historical traffic patterns, predicts congestion and adjusts
@@ -88,17 +177,16 @@ Module map:
 | 1 SUMO + TraCI + `TrafficState` + fixed/adaptive + safety + metrics | COMPLETE |
 | 2 Webster baseline + synthetic history + prediction + predictive controller | COMPLETE |
 | 3 PPO `rl` / `rl_pred` + comparison | COMPLETE |
-| 4 YOLO + ByteTrack → zones → `TrafficState` from video | **PARTIAL**: evaluated on the real cam_5 ground-truth sample (82 of 96 counted, 25.0 % per-movement error); unlabelled cam_5 (5 more daytime minutes, dawn, rain) and cam_7 (5 min) checked for plausibility only |
+| 4 YOLO + ByteTrack → zones → `TrafficState` from video | **COMPLETE, with limitations**: accuracy only on the labelled 1-minute cam_5 sample (82 of 96 counted, error 24 = 25.0 %, RMSE 0.59); unlabelled cam_5 (5 more daytime minutes, dawn, rain) and cam_7 (5 min) checked for plausibility only; misses at the east signal pole and in the far north queue |
 | 5 Dashboard + API; 2×2 grid with coordination and neighbour features | COMPLETE: LSTM/GRU (ties the random forest; `docs/ai.md` §10) and multi-agent RL (`marl`, +3.4 % wait vs adaptive; `docs/rl.md` §7) done |
 | 6 Emergency priority & green corridor | COMPLETE in simulation |
 
 ## E. Current milestone
 
-**Milestone 4, real-video validation** on the AI City Challenge 2021 Track 1 data. The cam_5
-ground-truth sample is done (see "Validation status"); cam_7's first 5 minutes were checked for
-plausibility (no ground truth; `docs/vision.md` §6.4), and so were cam_5 dawn and rain (§6.5) and
-frames 6900–9900 of cam_5 full (§6.7). Next: decide whether to close milestone 4 with its
-documented limitations, or to do the remaining optional items of section Q.
+None: all six milestones are complete (see "Final status"). Milestone 4 was closed with its
+documented limitations after the cam_5 sample (scored), cam_7's first 5 minutes, cam_5 dawn / rain
+and cam_5 frames 6900–9900 (plausibility only; `docs/vision.md` §6). What remains is optional
+(section Q).
 
 ## F. Exact last completed task
 
@@ -118,7 +206,8 @@ each scored against the 96-vehicle ground truth, then documented the results:
 | `61060c4` | `suppress_nested` in `tracker.py` (setting `vision.nested_box_suppression: 0.9`): a tracked box ≥ 90 % inside another is not passed on. cam_5 sample unchanged (82 / error 24, `counts.txt` identical), unassigned 23 → 21; east-zone inflation reduced only partly (§6.6). |
 | `71aaa80` | LSTM / GRU forecasters (`src/prediction/models/lstm.py`, `seq_*` history columns, candidates when PyTorch is installed). Single: random forest stays selected (val 0.779 vs LSTM 0.794 / GRU 0.795). Grid: LSTM selected (`lstm_grid_v1`, val 0.748 vs RF 0.754) but final test skill equal (0.7490 vs 0.7494). Closed loop on the grid test week: −0.7 % wait for LSTM vs RF, within noise (`docs/experiments.md` §5.5). |
 | `47edf13` | Multi-agent RL: `src/control/rl/grid_environment.py` (4 simulations × 4 junction agents in one VecEnv), `AlignedDecisionSchedule` + "may act now" flag, `marl` controller (one `RLController` per junction around one shared policy), `train --variant ppo_grid`; policy `models/rl/ppo_grid_v1` (1.2M junction steps, 50 min). Grid test week: +3.4 % wait vs adaptive (1/7 days lower), Jain 0.994 (fairest) (`docs/rl.md` §7, `docs/experiments.md` §5.6). |
-| (code + docs) | `--start-frame` on `process_video.py` (frames before it decoded and dropped, not seeked; times stay the video's; the shadow signal starts there). cam_5 frames 6900–9900 (5 min, never used before, no ground truth): 300 counted, 25 % unassigned (sample 20 %), 60 / min (per minute 45–80), same movement pattern, east-zone arrivals 2.5× the east-leg counts; failure cases: east pole, far north queue (`docs/vision.md` §6.7). cam_5 sample unchanged (82 / error 24, `counts.txt` byte-identical). |
+| `ac264c5` | `--start-frame` on `process_video.py` (frames before it decoded and dropped, not seeked; times stay the video's; the shadow signal starts there). cam_5 frames 6900–9900 (5 min, never used before, no ground truth): 300 counted, 25 % unassigned (sample 20 %), 60 / min (per minute 45–80), same movement pattern, east-zone arrivals 2.5× the east-leg counts; failure cases: east pole, far north queue (`docs/vision.md` §6.7). cam_5 sample unchanged (82 / error 24, `counts.txt` byte-identical). |
+| (docs + config + frontend) | Milestone 4 closed as complete with limitations; `configs/networks/grid.yaml` no longer pins `random_forest_grid_v1` (no weights in git), so grid `predictive` works with the newest grid model; the Experiments page opens on the newest run that compares controllers; e2e checks `marl` is unavailable on the single intersection; final status section. Frontend lint / build OK, 5 of 5 Playwright passed. |
 
 ## G. Exact point where work stopped
 
@@ -172,7 +261,9 @@ minutes): occlusion by trees and id switches.
    `python -m src.prediction.train` (history ≈ 15 min single, ≈ 17 min grid on a 4-core laptop) fix
    it. Training saves a **new version folder** (`random_forest_v2`, `random_forest_grid_v2`) whose
    `metadata.json` / `report.md` are not git-ignored: do not commit them (the latest version is used
-   automatically). RL `model.zip` files **are** committed.
+   automatically, on the grid too since `configs/networks/grid.yaml` no longer pins
+   `random_forest_grid_v1`, whose committed folder has no weights). RL `model.zip` files **are**
+   committed.
 2. (Resolved) The cam_5 sample has exactly 600 frames; `test_aicity21_data.py` is correct and runs
    when the files are present.
 3. The sample CSV uses `video_clip_id` **10**; in `list_video_id.txt` id 10 is `cam_4_rain`. The
@@ -197,7 +288,8 @@ minutes): occlusion by trees and id switches.
 Last full run, locally (Windows 11, Python 3.12.10, system SUMO 1.27.1 plus `eclipse-sumo` /
 `libsumo` 1.28.0 wheels in `.venv`, ultralytics 8.4.174, torch 2.14.1 CPU, trained models present,
 AIC21 files present): **270 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
-Frontend: lint/build OK, 5 Playwright tests passed (last run in the emergency milestone, cloud).
+Frontend (local, 2026-10-10): `npm run lint` and `npm run build` exit 0; 5 of 5 Playwright tests
+passed (see "Final status"; Chromium via `CHROMIUM_PATH` where `npx playwright install` stalls).
 
 | Location | Content |
 |---|---|
@@ -221,7 +313,8 @@ Markers (auto-skip when the dependency is missing): `sumo`, `rl`, `vision`.
 * Latest commits:
 
 ```text
-(code)  Vision: --start-frame; cam_5 frames 6900-9900 evaluated (no ground truth)
+(docs)  Close milestone 4 with limitations; grid forecaster unpinned; final handoff
+ac264c5 Vision: --start-frame; cam_5 frames 6900-9900 evaluated (no ground truth)
 47edf13 feat(rl): complete multi-agent grid controller evaluation (milestone 5)
 71aaa80 Prediction: LSTM / GRU forecasters (milestone 5)
 61060c4 Vision: suppress nested duplicate boxes after tracking
@@ -643,9 +736,9 @@ repository's configured author, without a Claude co-author line.
 3. Run python -m pytest -q and report the exact result (last: 270 passed).
 4. Re-run the cam_5 sample once (process_video.py --camera aicity21_cam_5_sample, then
    evaluate_counting.py) and confirm it still gives 82 counted, error 24, before changing anything.
-5. Ask the user whether to close milestone 4 with its documented limitations or to do the
-   remaining optional items of section Q (cam_5 full frames 9900-18000 with --start-frame, and the
-   per-camera tolerance etc.); cam_7, cam_5 dawn / rain and cam_5 frames 6900-9900 are done (§6.4-6.7). Report speed, counts per movement and per
+5. All milestones are complete (see "Final status"). Do optional work only when the user asks
+   for it (section Q, "Final status" - optional work left); cam_7, cam_5 dawn / rain and cam_5
+   frames 6900-9900 are done (§6.4-6.7). Report speed, counts per movement and per
    approach, and failure cases; no accuracy numbers without ground truth.
 6. Show me the results before modifying code; fix only real issues, one at a time, each with a
    test, and re-check the cam_5 sample score after each change.

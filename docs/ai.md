@@ -211,7 +211,7 @@ on the grid is in `docs/experiments.md` §5.
 
 ```powershell
 python scripts/generate_history.py --network grid --weeks 5 --start 2026-03-02 --workers 4   # ~7 min
-python -m src.prediction.train --network grid                                    # random_forest_grid_v1
+python -m src.prediction.train --network grid                                    # newest grid model is used
 python -m src.prediction.train --network grid --no-neighbours                    # ablation (selection)
 python -m src.prediction.train --network grid --no-neighbours --select random_forest   # like-for-like
 ```
