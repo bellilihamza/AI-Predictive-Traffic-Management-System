@@ -1,0 +1,31 @@
+# Held-out test windows for vehicle counting on AI City 2021 Track 1 cam_5 (docs/vision.md §6.8).
+#
+# FROZEN on 2026-10-10, before any label or prediction existed for these frames. Do not edit,
+# replace or re-draw windows after looking at results; a new test needs a new file and new frames.
+#
+# Frames already used, so excluded: 0-600 (scored sample / diagnostic), 900-6899 (movement-line
+# tracing), 6900-9900 (plausibility run, inspected by eye). A 600-frame guard after frame 9900
+# keeps vehicles seen in inspected frames out of the test; 9901-10499 may only serve as tracker
+# pre-roll. Method: 600-frame slots starting at 10500 + 600 k with end <= 18000 (12 slots), of
+# which 10 were drawn with Python random.Random(20261010).sample(slots, 10).
+# Window = frames [start, end) of Dataset_A/cam_5.mp4 (0-based, constant 10 fps: seconds = frame / 10).
+# A vehicle belongs to the window containing the frame it fully exits the ROI.
+video: Dataset_A/cam_5.mp4
+frames: 18000
+fps: 10
+seed: 20261010
+method: "random.Random(20261010).sample(slots, 10), slots = 10500 + 600 k, end <= 18000"
+guard_after_frame: 9900
+frozen: "2026-10-10"
+excluded_slots: [11100, 15900]
+windows:
+  - {id: W01, start: 10500, end: 11100}
+  - {id: W02, start: 11700, end: 12300}
+  - {id: W03, start: 12300, end: 12900}   # double-annotated (agreement)
+  - {id: W04, start: 12900, end: 13500}
+  - {id: W05, start: 13500, end: 14100}
+  - {id: W06, start: 14100, end: 14700}
+  - {id: W07, start: 14700, end: 15300}   # double-annotated (agreement)
+  - {id: W08, start: 15300, end: 15900}
+  - {id: W09, start: 16500, end: 17100}
+  - {id: W10, start: 17100, end: 17700}

@@ -99,6 +99,11 @@ python scripts/evaluate_counting.py experiments/vision/CAM-aicity_cam_1-<timesta
 python scripts/process_video.py --camera aicity_cam_1 --model yolo11s.pt --frame-stride 2
 # part of a video: 5 minutes from frame 6900 (frame numbers and times stay those of the whole video)
 python scripts/process_video.py --camera aicity21_cam_5 --start-frame 6900 --max-seconds 300 --annotate
+# on a GPU (e.g. Colab) instead of vision.device
+python scripts/process_video.py --camera aicity21_cam_5 --device cuda
+# held-out validation (section 6.8): label windows blind, then score them window by window
+python scripts/label_counts.py serve --camera aicity21_cam_5 --windows configs/heldout/aicity21_cam_5_windows.yaml --annotator A --out <outside-repo>/cam_5_heldout_A.csv
+python scripts/evaluate_counting.py <run> --windows configs/heldout/aicity21_cam_5_windows.yaml --labels <labels.csv> --event roi_exit --exclude-motorcycles
 # re-trace the movement lines from tracked vehicles (never on frames that are scored)
 python scripts/trace_movement_lines.py --camera aicity21_cam_5 --frames 900:6900
 ```
@@ -366,7 +371,7 @@ caused id switches (section 6.2).
   checked. That was only a check of individual frames, not a complete review.
 
 **Not done yet**:
-* the rest of cam_5 full: 5 more minutes done since (section 6.7); frames 9900–18 000 not yet;
+* the rest of cam_5 full: 5 more minutes done since (section 6.7); frames 9901–17 999 are now the held-out test (section 6.8);
 * the rest of cam_7, and cam_7 dawn / rain (no configs). With no ground truth they can only be
   judged by eye, by rate and by speed;
 * a per-camera matching tolerance, which re-tracing cam_7's lines would need;
@@ -476,7 +481,77 @@ The same cause is visible in the annotated frames.
   with no new kind seen.
 * Processing ran at 9.0 frames/s, close to the video's 10 fps (speed varies with machine load).
 * Without ground truth this does not show that the counts are right.
-* Frames 9900–18 000 (13.5 minutes) are not processed.
+* Frames 9901–17 999 (13.5 minutes) are not processed; they are now the held-out test (section 6.8).
+
+### 6.8 Held-out validation on 10 minutes of cam_5 (set up; no results yet)
+
+The only labelled minute (section 6.1) was also the clip the fixes were developed on, and the same
+pipeline scores 24 errors on the annotated demo clip but 28 on the clean `cam_5.mp4` (pixel-level
+differences only). A held-out test is needed before the counts can be trusted for research use.
+**This is research-only validation** (AI City data licence: non-commercial, academic use).
+
+**Windows, frozen before any label or prediction existed:** `configs/heldout/aicity21_cam_5_windows.yaml`.
+* Ten 1-minute windows of `Dataset_A/cam_5.mp4` (frames 10 500–17 699), drawn with a fixed seed
+  from the 600-frame slots after a 600-frame guard.
+* Frames 0–600, 900–6 899 and 6 900–9 900 were already used (scored sample / diagnostic, line
+  tracing, plausibility run).
+* `tests/unit/test_heldout.py` fails if the file is edited.
+* It is a temporal hold-out on the camera the pipeline was tuned on: it cannot show
+  generalisation to other cameras, lighting or sites.
+
+**Labels** follow the challenge's event:
+* one row per car or truck at the frame it **fully exits the ROI**, with its movement (official
+  screenshot arrows), class and the clicked position;
+* **buses count as trucks**; two-wheelers are logged and never counted;
+* flags `occluded`, `class_uncertain`, `movement_uncertain`.
+
+The format is in `src/vision/heldout.py`. Labelling uses `scripts/label_counts.py`:
+* a local web page (127.0.0.1) with exact frames (decoded in order, no seeking), the ROI and the
+  official screenshot;
+* it never reads pipeline output, so labels stay blind;
+* it refuses to save inside the repository;
+* W03 and W07 are labelled by two annotators (`label_counts.py agreement`: count difference,
+  matched share, Cohen's κ on movement and class).
+
+**Predictions.** `process_video.py` now also writes `events.csv`:
+* every counted and unassigned trajectory, with two time stamps: the last frame seen (as in
+  `counts.txt`, unchanged) and the last frame inside the ROI;
+* the class name and the last ground point.
+
+One run is therefore scored both ways:
+* **as before** (`--event last_seen`, motorcycles counted as cars);
+* **with the challenge's rules applied** (`--event roi_exit --exclude-motorcycles`).
+
+Both results are reported, decided before the test.
+
+**Scoring** (`evaluate_counting.py --windows … --labels …`), per window and pooled:
+* signed bias, absolute and relative error;
+* approach and movement × class errors;
+* class counts;
+* MAE / RMSE over 6-s bins (with and without zero-count bins);
+* unassigned rate;
+* movement confusion from vehicles matched within ±15 frames and 150 px;
+* window-level bootstrap 95 % intervals.
+
+Windows the run did not cover are reported, not dropped. Detection precision / recall and
+tracking scores (IDF1, MOTA, HOTA) cannot be computed from exit-frame counts.
+
+**Dry run on the development minute only** (frames 0–599 as one window, ground truth converted to
+the labels format):
+* the window scorer reproduces section 6.1 exactly: 96 / 82, bias −14, movement × class error
+  24 (25.0 %), approach error 16, 21 unassigned, segment RMSE 0.59;
+* the ROI-exit stamp did not agree better with the ground truth than the last-seen stamp (6-s bin
+  MAE 1.80 vs 1.60). Matched by time only, both stamps have a median offset of 0 frames, and
+  their mean offsets differ by under one frame (+1.0 vs +1.7).
+
+So there is no evidence yet that either stamp is better, and the test reports both.
+
+**Provisional targets** (proposed, not validated requirements): \|pooled bias\| ≤ 5 %, approach
+error ≤ 10 %, movement error ≤ 15 %, unassigned rate ≤ 10 %. A pass would mean "adequate for
+research on this camera", not production readiness.
+
+**Status:** windows, tool and scorer are ready; **labels for W01–W10 do not exist yet**, so there
+are no held-out results.
 
 ## 7. Tests
 
@@ -504,6 +579,14 @@ The same cause is visible in the annotated frames.
   shadow signal starts there; out-of-range or negative start frames refused), unreadable videos and
   missing weights raise, real YOLO detects the bus in
   the ultralytics sample photo, and ByteTrack keeps one id for it across a moving clip.
+* `tests/unit/test_heldout.py`: the frozen cam_5 windows; invalid window files; labels round trip
+  (also readable by `read_counts`); ROI-exit and unassigned trajectories in `events.csv`; window
+  scores computed by hand; matching gates; uncovered windows, stray and flagged labels;
+  pooling and a reproducible bootstrap; annotator agreement; labels refused inside the repository;
+  the label session's validation and persistence.
+* `tests/integration/test_labelling_tool.py` (`vision` marker): the labeller's frame cache returns
+  exact frames, and its web API (load, frame, add, refuse context frames and missing clicks,
+  delete) works end to end.
 
 ## 8. Limitations
 

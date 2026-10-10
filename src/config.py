@@ -284,13 +284,19 @@ class VisionConfig:
 
 
 def vision_overrides(vision: VisionConfig, *, model: str | None = None,
-                     frame_stride: int | None = None) -> VisionConfig:
-    """``vision`` with a different model and/or frame stride (e.g. from a CLI option); None keeps the value."""
+                     frame_stride: int | None = None, device: str | None = None) -> VisionConfig:
+    """``vision`` with a different model, frame stride and/or device (e.g. from a CLI option); None keeps the value.
+
+    ``device`` is passed to ultralytics as is: "cpu", "cuda", "0", "cuda:0", "mps", ...
+    """
     if model is not None and not model.strip():
         raise ConfigurationError("vision model must not be empty")
     if frame_stride is not None and frame_stride < 1:
         raise ConfigurationError(f"frame_stride must be >= 1, got {frame_stride}")
-    changes = {k: v for k, v in (("model", model), ("frame_stride", frame_stride)) if v is not None}
+    if device is not None and not device.strip():
+        raise ConfigurationError("vision device must not be empty")
+    changes = {k: v for k, v in (("model", model), ("frame_stride", frame_stride), ("device", device))
+               if v is not None}
     return replace(vision, **changes) if changes else vision
 
 

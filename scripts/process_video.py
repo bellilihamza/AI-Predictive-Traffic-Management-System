@@ -10,6 +10,8 @@ Usage:
     python scripts/process_video.py --camera aicity_cam_1 --max-seconds 120 --store
     # another detector or frame stride than configs/default.yaml (vision.model / vision.frame_stride)
     python scripts/process_video.py --camera aicity_cam_1 --model yolo11s.pt --frame-stride 2
+    # on a GPU (e.g. Colab) instead of vision.device
+    python scripts/process_video.py --camera aicity_cam_1 --device cuda
     # part of a video: 5 minutes from frame 6900 (frame numbers and times stay those of the whole video)
     python scripts/process_video.py --camera aicity21_cam_5 --start-frame 6900 --max-seconds 300
 
@@ -18,6 +20,8 @@ Writes experiments/vision/<camera>-<timestamp>/ (git-ignored: derived from licen
     minutes.csv         one-minute rows per approach (same aggregation as the SUMO history)
     shadow_actions.csv  signal changes the shadow controller would have made (ADVISORY ONLY)
     counts.txt          per-movement counts in AI City Track 1 format (when the camera has movements)
+    events.csv          every counted / unassigned trajectory: both time stamps (last seen, ROI exit),
+                        class name, last ground point in the ROI (for windowed evaluation)
     summary.json        frames, processing speed, totals, labels
     annotated.mp4       with --annotate: zones, boxes and track ids for checking by eye
 --store also writes the run and its minute rows to datasets/traffic_camera.db (source CAMERA).
@@ -44,7 +48,7 @@ from src.logging_config import setup_logging  # noqa: E402
 from src.simulation.scenario_runner import build_controller  # noqa: E402
 from src.traffic.aggregation import MinuteAggregator  # noqa: E402
 from src.traffic.state import Direction  # noqa: E402
-from src.vision.aicity import MovementCounter, camera_movements, load_roi, write_counts  # noqa: E402
+from src.vision.aicity import MovementCounter, camera_movements, load_roi, write_counts, write_events  # noqa: E402
 from src.vision.camera import CameraConfig, load_camera  # noqa: E402
 from src.vision.video_processor import ShadowSignal, VideoReader, VideoTrafficSource  # noqa: E402
 
@@ -128,6 +132,8 @@ def main() -> None:
     parser.add_argument("--model", default=None, help="YOLO weights instead of vision.model (e.g. yolo11s.pt)")
     parser.add_argument("--frame-stride", type=int, default=None,
                         help="process every n-th frame instead of vision.frame_stride")
+    parser.add_argument("--device", default=None,
+                        help="inference device instead of vision.device (cpu, cuda, 0, cuda:0, mps, ...)")
     args = parser.parse_args()
     if args.start_frame < 0:
         raise SystemExit(f"--start-frame must be >= 0, got {args.start_frame}")
@@ -135,7 +141,8 @@ def main() -> None:
     cfg = load_config()
     try:
         cfg = dataclasses.replace(cfg, vision=vision_overrides(cfg.vision, model=args.model,
-                                                               frame_stride=args.frame_stride))
+                                                               frame_stride=args.frame_stride,
+                                                               device=args.device))
     except ConfigurationError as exc:
         raise SystemExit(str(exc)) from exc
     setup_logging("WARNING")
@@ -211,13 +218,14 @@ def main() -> None:
         w.writerows(shadow.actions)
     if counter is not None:
         write_counts(counter.events, camera.aicity.video_id or 0, out / "counts.txt")
+        write_events(counter.events, counter.unassigned_tracks, out / "events.csv")
 
     stats = source.stats
     summary = {
         "run_id": run_id, "camera": camera.name, "video": str(camera.video),
         "camera_config": str(Path(args.camera).resolve()) if Path(args.camera).suffix
         else str(cfg.vision.cameras_dir / f"{args.camera}.yaml"), "data_label": camera.data_label, "shadow_note": SHADOW_NOTE,
-        "model": cfg.vision.model, "tracker": cfg.vision.tracker,
+        "model": cfg.vision.model, "device": cfg.vision.device, "tracker": cfg.vision.tracker,
         "nested_box_suppression": cfg.vision.nested_box_suppression, "shadow_controller": args.controller,
         "start_frame": args.start_frame, "start_seconds": source.start_seconds,
         "video_seconds": seconds, "fps_video": stats.fps_video, "frames_decoded": stats.frames_decoded,

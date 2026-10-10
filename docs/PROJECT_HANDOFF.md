@@ -70,6 +70,7 @@ video, and no result here comes from a real signal.
   as on the single intersection).
 
 **Key commits.**
+* `78d9131` final audit corrections to the docs;
 * `4fbc6ce` close milestone 4, grid forecaster unpinned, Experiments default, final handoff;
 * `ac264c5` `--start-frame`, cam_5 frames 6900–9900;
 * `47edf13` multi-agent RL;
@@ -95,9 +96,16 @@ video, and no result here comes from a real signal.
 * AIC21 data and videos.
 * YOLO weights.
 
+**Next step: held-out counting validation** (`docs/vision.md` §6.8), research only.
+* Done: 10 one-minute windows frozen; blind labelling tool `scripts/label_counts.py`; window scorer
+  (`evaluate_counting.py --windows`); `events.csv` with both time stamps; `--device` for Colab.
+* To do: label W01–W10 (W03 and W07 twice), check agreement, freeze the labels, then **one** run
+  over frames 9901–17 999 and score it both ways (`last_seen`; `roi_exit` without motorcycles).
+* No held-out results exist yet.
+
 **Optional work left.**
 * Vision:
-  * cam_5 frames 9900–18 000;
+  * cam_5 frames 9901–17 999 are the **held-out test** (windows frozen in `configs/heldout/aicity21_cam_5_windows.yaml`): never process, view or tune on them except through the protocol of `docs/vision.md` §6.8, after the labels are frozen;
   * a per-camera matching tolerance, then a cam_7 re-trace;
   * one line per lane;
   * a cam_4 config;
@@ -213,6 +221,7 @@ each scored against the 96-vehicle ground truth, then documented the results:
 | `47edf13` | Multi-agent RL: `src/control/rl/grid_environment.py` (4 simulations × 4 junction agents in one VecEnv), `AlignedDecisionSchedule` + "may act now" flag, `marl` controller (one `RLController` per junction around one shared policy), `train --variant ppo_grid`; policy `models/rl/ppo_grid_v1` (1.2M junction steps, 50 min). Grid test week: +3.4 % wait vs adaptive (1/7 days lower), Jain 0.994 (fairest) (`docs/rl.md` §7, `docs/experiments.md` §5.6). |
 | `ac264c5` | `--start-frame` on `process_video.py` (frames before it decoded and dropped, not seeked; times stay the video's; the shadow signal starts there). cam_5 frames 6900–9900 (5 min, never used before, no ground truth): 300 counted, 25 % unassigned (sample 20 %), 60 / min (per minute 45–80), same movement pattern, east-zone arrivals 2.5× the east-leg counts; failure cases: east pole, far north queue (`docs/vision.md` §6.7). cam_5 sample unchanged (82 / error 24, `counts.txt` byte-identical). |
 | `4fbc6ce` | Milestone 4 closed as complete with limitations; `configs/networks/grid.yaml` no longer pins `random_forest_grid_v1` (no weights in git), so grid `predictive` works with the newest grid model; the Experiments page opens on the newest run that compares controllers; e2e checks `marl` is unavailable on the single intersection; final status section. Frontend lint / build OK, 5 of 5 Playwright passed. |
+| `78d9131` | Audit corrections to the handoff, spec, README and vision docs (hashes for placeholders, Playwright account, measured vision speed 4.4–12.2 frames/s, simplified-measure caveat). |
 
 ## G. Exact point where work stopped
 
@@ -223,12 +232,12 @@ local forecaster folders `models/prediction/random_forest_v2`, `random_forest_v3
 digitised, because re-tracing its lines failed. cam_5 dawn and rain (5 minutes each) have been run
 and judged the same way (§6.5). Nested duplicate boxes are now suppressed after tracking (§6.6).
 Frames 6900–9900 of cam_5 full have been run with the new `--start-frame` option and judged the
-same way (§6.7); frames 9900–18 000 have not been processed (optional, section Q). There are still **no ground-truth results for anything but the 1-minute cam_5
+same way (§6.7); frames 9901–17 999 have not been processed: they are reserved as the held-out test (`docs/vision.md` §6.8). There are still **no ground-truth results for anything but the 1-minute cam_5
 sample; do not report any**.
 
 ## H. Not implemented yet
 
-* Evaluation of the rest of the unlabelled videos: cam_5 full frames 9900–18 000, cam_7 beyond
+* Held-out labels for cam_5 frames 9901–17 999 (§6.8, set up, not labelled). Evaluation of the rest of the unlabelled videos: cam_7 beyond
   its first 5 minutes, cam_7 dawn / rain (no configs).
 * A per-camera matching tolerance (75 px is set for cam_5's scale; on cam_7 it is too loose, so
   re-tracing drifts), and video stabilisation (cam_7 sways by ≈ 16 px).
@@ -292,7 +301,7 @@ minutes): occlusion by trees and id switches.
 
 Last full run, locally (Windows 11, Python 3.12.10, system SUMO 1.27.1 plus `eclipse-sumo` /
 `libsumo` 1.28.0 wheels in `.venv`, ultralytics 8.4.174, torch 2.14.1 CPU, trained models present,
-AIC21 files present): **270 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
+AIC21 files present): **287 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
 Frontend (local, 2026-10-10): `npm run lint` and `npm run build` exit 0; 5 of 5 Playwright tests
 passed (see "Final status"; Chromium via `CHROMIUM_PATH` where `npx playwright install` stalls).
 
@@ -318,6 +327,7 @@ Markers (auto-skip when the dependency is missing): `sumo`, `rl`, `vision`.
 * Latest commits:
 
 ```text
+78d9131 docs: final audit corrections to the handoff, spec, README and vision docs
 4fbc6ce Close milestone 4 with limitations; grid forecaster unpinned; final handoff
 ac264c5 Vision: --start-frame; cam_5 frames 6900-9900 evaluated (no ground truth)
 47edf13 feat(rl): complete multi-agent grid controller evaluation (milestone 5)
@@ -339,6 +349,12 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 
 ## M. Files created / modified recently
 
+* Held-out validation set-up (latest commit): `src/vision/heldout.py` (new), `src/vision/labelling.py` (new),
+  `scripts/label_counts.py` (new), `configs/heldout/aicity21_cam_5_windows.yaml` (new, frozen),
+  `src/vision/aicity.py` (ROI-exit frame, unassigned tracks, `write_events`), `scripts/process_video.py`
+  (`events.csv`, `--device`), `scripts/evaluate_counting.py` (`--windows`), `src/config.py` (`device`
+  override), `tests/unit/test_heldout.py`, `tests/integration/test_labelling_tool.py`, `tests/unit/test_config.py`,
+  `docs/vision.md` §5 / §6.8, this file.
 * `4fbc6ce`: `configs/networks/grid.yaml` (`prediction_model: null`),
   `frontend/components/ExperimentsView.tsx` (default run), `frontend/e2e/smoke.spec.ts`, `docs/ai.md`,
   `PROJECT_SPEC.md`, `README.md`, this file.
@@ -384,6 +400,10 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 * `requirements-rl.txt`: gymnasium, stable-baselines3, torch.
 * `requirements-vision.txt`: ultralytics (>=8.3,<9), opencv-python-headless, lap.
 * Dashboard: Node.js 20+ (`frontend/`), Playwright for e2e.
+* Colab (optional, GPU): clone `-b feature/ai-traffic-prediction`, `mkdir -p datasets/external`, link the
+  owner's Drive copy of the dataset as `datasets/external/aicity2021` (link not committed), check the
+  sha256 of `cam_5.mp4` and of the local `yolo11n.pt` (`0ebbc80d…644ee1`) first, run with `--device cuda`,
+  copy `experiments/vision/<run>` back to Drive. Never edit code in Colab. The held-out run stays local.
 
 ## O. Required datasets / files
 
@@ -559,7 +579,7 @@ Measured: 4.4–12.2 processed frames/s for `yolo11n` + ByteTrack on the real 12
   on): 300 counted, 25 % unassigned (sample 20 % with suppression), 60 counted / min (45–80 per
   minute; the labelled minute's 83 is at the top), same movement pattern; east-zone arrivals 2.5×
   the east-leg counts; far north queue undercounted (2–3 of ≈ 6–10 vehicles boxed); 9.0 fps.
-* Nothing measured on cam_5 full frames 9900–18 000. **Do not invent metrics.**
+* Nothing measured on cam_5 full frames 9901–17 999 (the held-out test, §6.8). **Do not invent metrics.**
 
 ## Emergency vehicle priority (milestone 6, complete in simulation; do not redo)
 
@@ -647,7 +667,7 @@ python scripts/generate_history.py --network grid --weeks 5 --workers 4
 python -m src.prediction.train --network grid
 
 # 4. tests
-python -m pytest -q                                   # last local run: 270 passed (AIC21 files present)
+python -m pytest -q                                   # last local run: 287 passed (AIC21 files present)
 python -m pytest -q -m "not sumo"                     # quick run without SUMO
 python -m pytest -q tests/unit/test_vision.py tests/integration/test_aicity21_data.py -rs
 
@@ -702,13 +722,15 @@ forecasting models were trained on SUMO data, so the predictive controller is re
    evaluated for plausibility (`docs/vision.md` §6.4).
 2. (Done) cam_5 dawn and rain: evaluated for plausibility (`docs/vision.md` §6.5).
 3. (Done) cam_5 full frames 6900–9900 with the new `--start-frame` option (`docs/vision.md` §6.7).
-   Optional: frames 9900–18 000 the same way
-   (`--start-frame 9900 --annotate`, about 25–50 min on CPU). No accuracy numbers.
+   Frames 9901–17 999 are now the held-out test set (item 6): do **not** process them for
+   plausibility.
 4. Optional, separate and tested: a per-camera matching tolerance (cam_5 must keep 82 counted /
    error 24; then retry the cam_7 re-trace), one line per lane for wide movements (cam_5 m11), a
    cam_4 config; the remaining cam_5 east-zone inflation (2.2–3.1× after nested-box suppression:
    split vehicles at the signal pole and id switches; re-identification would be needed).
 5. Document the results (including bad ones) in `docs/vision.md` §6; commit code/config/docs only.
+6. **Held-out validation (next):** follow `docs/vision.md` §6.8. Labels first (blind, outside the repo),
+   then one run and the window scorer, both event definitions reported. No tuning after looking at results.
 
 ## R. Must NOT redo
 
@@ -726,6 +748,8 @@ forecasting models were trained on SUMO data, so the predictive controller is re
 * The LSTM / GRU forecasters and their evaluation (`docs/ai.md` §10, `docs/experiments.md` §5.5).
 * `--start-frame` and the cam_5 frames 6900–9900 run (§6.7).
 * The `4fbc6ce` changes: grid forecaster unpinned (newest grid model), Experiments page default run.
+* `configs/heldout/aicity21_cam_5_windows.yaml`: frozen. Never edit or re-draw the windows; a new test
+  needs a new file and unused frames.
 * The cam_5 dawn / rain runs (§6.5) and nested-box suppression (§6.6); class-agnostic NMS alone
   would not help (most nested pairs are the same class).
 * The cam_5 / cam_7 configs (adjust coordinates only if the real frame shows a mismatch).
@@ -750,7 +774,7 @@ repository's configured author, without a Claude co-author line.
    feature/ai-traffic-prediction, in sync with origin.
 2. Verify the environment (.venv, requirements, sumo --version, trained models present or
    regenerate them as in section P) and the AIC21 files under datasets/external/aicity2021/.
-3. Run python -m pytest -q and report the exact result (last: 270 passed).
+3. Run python -m pytest -q and report the exact result (last: 287 passed).
 4. Re-run the cam_5 sample once (process_video.py --camera aicity21_cam_5_sample, then
    evaluate_counting.py) and confirm it still gives 82 counted, error 24, before changing anything.
 5. All milestones are complete (see "Final status"). Do optional work only when the user asks

@@ -55,9 +55,11 @@ def test_vision_overrides():
     changed = vision_overrides(base, model="yolo11s.pt", frame_stride=2)
     assert (changed.model, changed.frame_stride) == ("yolo11s.pt", 2)
     assert changed.confidence == base.confidence and base.model == "yolo11n.pt"   # nothing else, original intact
-    for bad in ({"frame_stride": 0}, {"model": " "}):
+    for bad in ({"frame_stride": 0}, {"model": " "}, {"device": " "}):
         with pytest.raises(ConfigurationError):
             vision_overrides(base, **bad)
+    gpu = vision_overrides(base, device="cuda:0")
+    assert (gpu.device, base.device, gpu.model) == ("cuda:0", "cpu", base.model)
 
 
 def test_nested_box_suppression_setting(tmp_path):

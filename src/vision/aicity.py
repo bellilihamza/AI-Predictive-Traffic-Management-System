@@ -19,6 +19,7 @@ segments) is our own simplified measure, not the official challenge score.
 
 from __future__ import annotations
 
+import csv
 import json
 import math
 import re
@@ -66,10 +67,28 @@ def load_movements(path: Path) -> dict[int, list[Point]]:
 
 @dataclass(frozen=True)
 class CountEvent:
+    """One counted vehicle. ``frame`` is the last frame its track was seen (the frame written to
+    counts.txt); ``exit_frame`` / ``exit_point`` are the last frame and ground point inside the ROI,
+    which is closer to the challenge's "fully exits the ROI" event."""
+
     frame: int
     movement: int
     class_id: int
     track_id: int
+    exit_frame: int | None = None
+    exit_point: Point | None = None
+    class_name: str = ""
+
+
+@dataclass(frozen=True)
+class UnassignedTrack:
+    """A trajectory long enough to count that matched no movement (not in counts.txt)."""
+
+    frame: int
+    track_id: int
+    exit_frame: int | None = None
+    exit_point: Point | None = None
+    class_name: str = ""
 
 
 def _project(p: Point, path: Sequence[Point]) -> tuple[float, float]:
@@ -171,6 +190,7 @@ class _Trajectory:
     cls: Counter = field(default_factory=Counter)
     points: list = field(default_factory=list)     # ground points inside the ROI
     last_frame: int = 0
+    exit_frame: int | None = None                  # last frame with the ground point inside the ROI
 
 
 class MovementCounter:
@@ -186,6 +206,7 @@ class MovementCounter:
         self._open: dict[int, _Trajectory] = {}
         self.events: list[CountEvent] = []
         self.unassigned = 0
+        self.unassigned_tracks: list[UnassignedTrack] = []
 
     def update(self, frame: int, tracks: Iterable[Track]) -> None:
         for track in tracks:
@@ -195,6 +216,7 @@ class MovementCounter:
             traj.cls[track.cls] += 1
             if self.roi is None or point_in_polygon(p, self.roi):
                 traj.points.append(p)
+                traj.exit_frame = frame
         for track_id in [i for i, t in self._open.items() if frame - t.last_frame > self.lost_frames]:
             self._close(track_id)
 
@@ -211,16 +233,46 @@ class MovementCounter:
         if math.hypot(ex - sx, ey - sy) < self.min_length_px:
             return   # parked or barely moving
         movement = assign_movement(traj.points, self.movements)
+        cls = traj.cls.most_common(1)[0][0]
         if movement is None:
             self.unassigned += 1
+            self.unassigned_tracks.append(UnassignedTrack(traj.last_frame, track_id, traj.exit_frame,
+                                                          traj.points[-1], cls))
             return
-        cls = traj.cls.most_common(1)[0][0]
-        self.events.append(CountEvent(traj.last_frame, movement, CLASS_ID.get(cls, 1), track_id))
+        self.events.append(CountEvent(traj.last_frame, movement, CLASS_ID.get(cls, 1), track_id,
+                                      traj.exit_frame, traj.points[-1], cls))
 
 
 def write_counts(events: Iterable[CountEvent], video_id: int, path: Path) -> None:
     """Counts in the challenge's line format (without generation time)."""
     path.write_text("".join(f"{video_id} {e.frame} {e.movement} {e.class_id}\n" for e in events), encoding="utf-8")
+
+
+EVENT_COLUMNS = ["track_id", "status", "movement", "class_name", "class_id", "frame_last_seen", "frame_roi_exit",
+                 "x", "y"]
+
+
+def write_events(events: Iterable[CountEvent], unassigned: Iterable[UnassignedTrack], path: Path) -> None:
+    """Every counted and unassigned trajectory with both time stamps and its last ground point in the ROI.
+
+    counts.txt keeps the historical time stamp (last frame seen); this file lets an evaluation use
+    the ROI-exit frame instead and apply its own class rules, from the same run.
+    """
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(EVENT_COLUMNS)
+        for e in events:
+            x, y = e.exit_point or ("", "")
+            w.writerow([e.track_id, "counted", e.movement, e.class_name, e.class_id, e.frame,
+                        "" if e.exit_frame is None else e.exit_frame, _num(x), _num(y)])
+        for u in unassigned:
+            x, y = u.exit_point or ("", "")
+            w.writerow([u.track_id, "unassigned", "", u.class_name, CLASS_ID.get(u.class_name, 1), u.frame,
+                        "" if u.exit_frame is None else u.exit_frame, _num(x), _num(y)])
+
+
+def _num(v: Any) -> str:
+    return "" if v == "" else f"{float(v):.1f}"
 
 
 def camera_movements(aicity: Any) -> dict[int, list[Point]]:
