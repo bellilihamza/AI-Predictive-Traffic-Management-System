@@ -1,0 +1,171 @@
+{
+  "model_id": "ppo_grid_v1",
+  "variant": "ppo_grid",
+  "created_at": "2026-10-10T01:44:19",
+  "data_label": "synthetic/simulated",
+  "use_prediction": false,
+  "prediction_model": null,
+  "observation": [
+    "north_queue",
+    "north_waiting",
+    "north_density",
+    "north_vehicles",
+    "north_red_time",
+    "south_queue",
+    "south_waiting",
+    "south_density",
+    "south_vehicles",
+    "south_red_time",
+    "east_queue",
+    "east_waiting",
+    "east_density",
+    "east_vehicles",
+    "east_red_time",
+    "west_queue",
+    "west_waiting",
+    "west_density",
+    "west_vehicles",
+    "west_red_time",
+    "ns_green",
+    "ew_green",
+    "time_in_phase",
+    "can_act"
+  ],
+  "network": "grid",
+  "schedule": "aligned",
+  "agents": [
+    "A",
+    "B",
+    "C",
+    "D"
+  ],
+  "actions": [
+    "KEEP",
+    "SWITCH"
+  ],
+  "decision_interval": 5,
+  "min_green_gate": 10,
+  "normalization": "VecNormalize (observations and rewards); observation stats in obs_normalization.json",
+  "reward_weights": {
+    "queue": 1.0,
+    "wait": 0.5,
+    "throughput": 0.2,
+    "starvation": 1.0,
+    "switch": 0.05
+  },
+  "episode_seconds": 3600,
+  "warmup_seconds": 300,
+  "training_days": [
+    "2026-03-02",
+    "2026-03-03",
+    "2026-03-04",
+    "2026-03-05",
+    "2026-03-06",
+    "2026-03-07",
+    "2026-03-08",
+    "2026-03-09",
+    "2026-03-10",
+    "2026-03-11",
+    "2026-03-12",
+    "2026-03-13",
+    "2026-03-14",
+    "2026-03-15",
+    "2026-03-16",
+    "2026-03-17",
+    "2026-03-18",
+    "2026-03-19",
+    "2026-03-20",
+    "2026-03-21",
+    "2026-03-22"
+  ],
+  "eval_days": [
+    "2026-03-23",
+    "2026-03-27"
+  ],
+  "timesteps": 1204224,
+  "n_envs": 4,
+  "seed": 0,
+  "ppo": {
+    "learning_rate": 0.0003,
+    "n_steps": 512,
+    "batch_size": 256,
+    "n_epochs": 10,
+    "gamma": 0.98,
+    "gae_lambda": 0.95,
+    "ent_coef": 0.01,
+    "clip_range": 0.2,
+    "net_arch": [
+      64,
+      64
+    ]
+  },
+  "selected_checkpoint_timesteps": 1204224,
+  "selected_by": "lowest mean avg_waiting_time on eval_days (validation week)",
+  "evaluations": [
+    {
+      "timesteps": 200000,
+      "avg_waiting_time": 11.727880937855929,
+      "avg_queue_length": 6.896571180555556,
+      "max_queue_length": 19.5,
+      "avg_travel_time": 95.0835677098612,
+      "worst_direction_avg_wait": 14.198150339790082,
+      "eval_seconds": 279.3
+    },
+    {
+      "timesteps": 400000,
+      "avg_waiting_time": 19.630325015611806,
+      "avg_queue_length": 12.069852430555555,
+      "max_queue_length": 46.0,
+      "avg_travel_time": 106.08739573076319,
+      "worst_direction_avg_wait": 38.968069421434095,
+      "eval_seconds": 187.3
+    },
+    {
+      "timesteps": 600000,
+      "avg_waiting_time": 11.11320945688642,
+      "avg_queue_length": 6.505859375,
+      "max_queue_length": 20.5,
+      "avg_travel_time": 93.7404693073307,
+      "worst_direction_avg_wait": 12.371122594252068,
+      "eval_seconds": 165.9
+    },
+    {
+      "timesteps": 800000,
+      "avg_waiting_time": 11.122237173259778,
+      "avg_queue_length": 6.506640625,
+      "max_queue_length": 20.0,
+      "avg_travel_time": 93.66613759109362,
+      "worst_direction_avg_wait": 12.611020018123867,
+      "eval_seconds": 164.3
+    },
+    {
+      "timesteps": 1000000,
+      "avg_waiting_time": 11.086000067340994,
+      "avg_queue_length": 6.486484375,
+      "max_queue_length": 15.5,
+      "avg_travel_time": 93.65898705282794,
+      "worst_direction_avg_wait": 12.423069240143448,
+      "eval_seconds": 164.0
+    },
+    {
+      "timesteps": 1200000,
+      "avg_waiting_time": 11.131070382541713,
+      "avg_queue_length": 6.513810763888889,
+      "max_queue_length": 17.5,
+      "avg_travel_time": 93.7932073098396,
+      "worst_direction_avg_wait": 12.0088218100506,
+      "eval_seconds": 163.0
+    },
+    {
+      "timesteps": 1204224,
+      "avg_waiting_time": 11.017624387099634,
+      "avg_queue_length": 6.438845486111111,
+      "max_queue_length": 16.5,
+      "avg_travel_time": 93.60282190695605,
+      "worst_direction_avg_wait": 12.034111551903262,
+      "eval_seconds": 163.7
+    }
+  ],
+  "episodes": 1900,
+  "training_seconds": 3019.1
+}

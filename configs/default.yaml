@@ -76,6 +76,7 @@ controllers:
   rl:
     model: null               # PPO policy id for `rl` (e.g. ppo_v1); null = latest ppo_v*
     model_pred: null          # policy for `rl_pred` (observation includes forecasts); null = latest ppo_pred_v*
+    model_grid: null          # shared policy for `marl` (one agent per junction of a network); null = latest ppo_grid_v*
     decision_interval: 5      # seconds between agent decisions while a phase is green
     query_after_min_green: true  # ask the agent only once the safety layer would allow a switch
 

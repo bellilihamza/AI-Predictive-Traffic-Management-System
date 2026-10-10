@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -33,6 +34,18 @@ def _network(request: Request, network: str) -> str:
     return network
 
 
+def _has_grid_policy(models_dir, network: str) -> bool:
+    """A shared multi-agent policy (ppo_grid_v<N>) trained on ``network``."""
+    for p in models_dir.glob("ppo_grid_v*/metadata.json"):
+        try:
+            if (p.parent.name[len("ppo_grid_v"):].isdigit() and (p.parent / "model.zip").is_file()
+                    and json.loads(p.read_text(encoding="utf-8")).get("network") == network):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
 def controller_availability(request: Request, network: str = "single") -> list[dict[str, Any]]:
     """Which controllers can run on this network here (some need trained models or optional packages)."""
     cfg = request.app.state.cfg
@@ -53,6 +66,14 @@ def controller_availability(request: Request, network: str = "single") -> list[d
             elif not [p for p in cfg.rl.models_dir.glob(f"{prefix}*/model.zip")
                       if p.parent.name[len(prefix):].isdigit()]:
                 available, reason = False, "needs a trained policy (python -m src.control.rl.train)"
+        if name == "marl":
+            if network == "single":
+                available, reason = False, "multi-agent RL needs a multi-intersection network"
+            elif not has_rl:
+                available, reason = False, "needs pip install -r requirements-rl.txt"
+            elif not _has_grid_policy(cfg.rl.models_dir, network):
+                available, reason = False, ("needs a trained policy (python -m src.control.rl.train --variant ppo_grid "
+                                            f"--network {network})")
         out.append({"name": name, "available": available, "reason": reason})
     return out
 

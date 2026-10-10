@@ -4,6 +4,10 @@ Usage:
     python -m src.control.rl.train --variant ppo          # observation without forecasts
     python -m src.control.rl.train --variant ppo_pred     # observation includes forecasts (Predictive + RL)
     python -m src.control.rl.train --variant ppo --timesteps 20000   # quick run
+    python -m src.control.rl.train --variant ppo_grid     # multi-agent: one shared policy for every grid junction
+
+``ppo_grid`` (milestone 5) trains one policy on all junctions of a network at once
+(src/control/rl/grid_environment.py); its timesteps count junction steps (agent samples).
 
 Episodes are random one-hour windows of the *training-week* days (same split as
 the prediction model). Every ``eval_every`` steps the current policy controls
@@ -31,13 +35,14 @@ from src.control.rl.agent import RLController
 from src.control.rl.observation import ObservationNormalizer, observation_names
 from src.logging_config import setup_logging
 from src.prediction.registry import load_model, next_version, resolve_model_path
-from src.simulation.history import GENERATED_DIR, prepare_day
+from src.simulation.history import GENERATED_DIR, prepare_any_day
 from src.simulation.scenario_runner import load_predictor, run_simulation
 
 
 def training_days(cfg: AppConfig, prediction_model: str | None) -> tuple[list[str], str]:
     """Training dates of the prediction model, so RL and prediction share one split."""
-    _, meta = load_model(resolve_model_path(cfg.prediction.models_dir, prediction_model))
+    network = cfg.net.name if len(cfg.net.ids) > 1 else "single"
+    _, meta = load_model(resolve_model_path(cfg.prediction.models_dir, prediction_model, network))
     return list(meta["data_window"]["train"]), meta["model_id"]
 
 
@@ -51,13 +56,18 @@ def evaluate_policy(model: Any, cfg: AppConfig, use_prediction: bool, prediction
     """Run the policy on whole days; returns mean metrics over the days."""
     from src.simulation.history import day_seed
 
-    controller = RLController(model, use_prediction=use_prediction, max_green=cfg.signal.max_green,
-                              decision_interval=cfg.controllers.rl.decision_interval,
-                              min_green_gate=min_green_gate(cfg), normalizer=normalizer, name="rl_eval")
+    def make(name: str) -> RLController:
+        return RLController(model, use_prediction=use_prediction, max_green=cfg.signal.max_green,
+                            decision_interval=cfg.controllers.rl.decision_interval,
+                            min_green_gate=min_green_gate(cfg), normalizer=normalizer, name=name,
+                            aligned=len(cfg.net.ids) > 1)
+
+    # On a network: one controller per junction around the same (shared) policy.
+    controller = make("rl_eval") if len(cfg.net.ids) == 1 else {i: make("marl_eval") for i in cfg.net.ids}
     rows = []
     for d in days:
         day = date.fromisoformat(d)
-        _, spec = prepare_day(day, demand_seed, cfg, out_dir=out_dir / "demand" / d)
+        _, spec = prepare_any_day(day, demand_seed, cfg, out_dir=out_dir / "demand" / d)
         predictor = load_predictor(cfg, prediction_model) if use_prediction else None
         r = run_simulation("rl_eval", spec, seed=day_seed(sumo_seed, day), cfg=cfg, output_root=out_dir,
                            controller=controller, predictor=predictor, keep_tripinfo=False, write_timeseries=False)
@@ -76,7 +86,8 @@ def main(argv: list[str] | None = None) -> None:
     from src.control.rl.environment import SumoSignalEnv
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--variant", choices=["ppo", "ppo_pred"], required=True)
+    parser.add_argument("--variant", choices=["ppo", "ppo_pred", "ppo_grid"], required=True)
+    parser.add_argument("--network", default=None, help="network for ppo_grid (default: grid)")
     parser.add_argument("--timesteps", type=int, default=None)
     parser.add_argument("--n-envs", type=int, default=None)
     parser.add_argument("--eval-every", type=int, default=None)
@@ -86,6 +97,13 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
+    grid = args.variant == "ppo_grid"
+    if grid:
+        cfg = cfg.with_network(args.network or "grid")
+        if len(cfg.net.ids) < 2:
+            raise SystemExit("ppo_grid needs a multi-intersection network")
+    elif args.network:
+        raise SystemExit("--network only applies to --variant ppo_grid")
     setup_logging("WARNING")
     rl = cfg.rl
     use_prediction = args.variant == "ppo_pred"
@@ -93,7 +111,7 @@ def main(argv: list[str] | None = None) -> None:
     n_envs = args.n_envs or rl.n_envs
     eval_every = args.eval_every or rl.eval_every
     seed = rl.seed if args.seed is None else args.seed
-    days, pred_model_id = training_days(cfg, args.prediction_model or cfg.controllers.predictive.model)
+    days, pred_model_id = training_days(cfg, args.prediction_model or (None if grid else cfg.controllers.predictive.model))
     if set(days) & set(rl.eval_days):
         raise SystemExit("Evaluation days overlap the training days")
 
@@ -110,7 +128,16 @@ def main(argv: list[str] | None = None) -> None:
             return Monitor(env, filename=str(work / f"monitor_{rank}"))
         return _init
 
-    raw_env = SubprocVecEnv([make_env(i) for i in range(n_envs)])
+    if grid:
+        from stable_baselines3.common.vec_env import VecMonitor
+
+        from src.control.rl.grid_environment import GridSignalVecEnv, make_grid_episode_factory
+
+        # n_envs network simulations x 4 junctions = 4 * n_envs agents sharing one policy.
+        raw_env = VecMonitor(GridSignalVecEnv(make_grid_episode_factory(days, cfg), n_workers=n_envs),
+                             filename=str(work / "monitor_grid"))
+    else:
+        raw_env = SubprocVecEnv([make_env(i) for i in range(n_envs)])
     raw_env.seed(seed)
     # Observations and rewards differ a lot in scale over the day; running normalisation stabilises PPO.
     vec_env = VecNormalize(raw_env, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=ppo_kwargs.get("gamma", 0.99))
@@ -145,7 +172,8 @@ def main(argv: list[str] | None = None) -> None:
             best.update(avg_waiting_time=metrics["avg_waiting_time"], path=ckpt, step=step)
 
     t0 = time.perf_counter()
-    print(f"Training {args.variant}: {timesteps} decisions, {n_envs} envs, {len(days)} training days, "
+    print(f"Training {args.variant}: {timesteps} {'junction steps' if grid else 'decisions'}, {n_envs} "
+          f"{'network simulations' if grid else 'envs'}, {len(days)} training days, "
           f"eval on {list(rl.eval_days)} every {eval_every}", flush=True)
     model.learn(total_timesteps=timesteps, callback=EvalCallback())
     if not evaluations or evaluations[-1]["timesteps"] < model.num_timesteps:
@@ -175,7 +203,10 @@ def main(argv: list[str] | None = None) -> None:
         "data_label": "synthetic/simulated",
         "use_prediction": use_prediction,
         "prediction_model": pred_model_id if use_prediction else None,
-        "observation": observation_names(use_prediction),
+        "observation": observation_names(use_prediction) + (["can_act"] if grid else []),
+        "network": cfg.net.name if grid else "single",
+        "schedule": "aligned" if grid else "per_junction",
+        "agents": list(cfg.net.ids) if grid else None,
         "actions": ["KEEP", "SWITCH"],
         "decision_interval": cfg.controllers.rl.decision_interval,
         "min_green_gate": min_green_gate(cfg),

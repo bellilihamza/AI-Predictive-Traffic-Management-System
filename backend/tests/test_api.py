@@ -76,6 +76,8 @@ def test_network_endpoints(client):
     ctl = {c["name"]: c for c in sims["controllers"]}
     assert ctl["fixed_coordinated"]["available"] and ctl["adaptive"]["available"]
     assert not ctl["rl"]["available"] and "single intersection" in ctl["rl"]["reason"]
+    single = {c["name"]: c for c in client.get("/api/simulations").json()["controllers"]}
+    assert not single["marl"]["available"] and "multi-intersection" in single["marl"]["reason"]
     assert [i["id"] for i in client.get("/api/intersections", params={"network": "grid"}).json()] == ["A", "B", "C", "D"]
     assert client.post("/api/simulations/run",
                        json={"controller": "adaptive", "network": "grid", "scenario": "normal"}).status_code == 422

@@ -38,7 +38,7 @@ from src.traffic.state import PhaseGroup, TrafficState
 
 logger = logging.getLogger(__name__)
 
-CONTROLLERS = ("fixed", "fixed_tuned", "fixed_coordinated", "adaptive", "predictive", "rl", "rl_pred")
+CONTROLLERS = ("fixed", "fixed_tuned", "fixed_coordinated", "adaptive", "predictive", "rl", "rl_pred", "marl")
 
 DemandSchedule = Sequence[tuple[float, Mapping[str, float]]]
 
@@ -91,7 +91,24 @@ def build_controller(name: str, cfg: AppConfig, demand_schedule: DemandSchedule 
 
         model_id = cfg.controllers.rl.model if name == "rl" else cfg.controllers.rl.model_pred
         return RLController.from_registry(cfg, name, model_id)
+    if name == "marl":
+        raise ConfigurationError("marl (one shared RL policy per junction) needs a multi-intersection network")
     raise ConfigurationError(f"Unknown controller {name!r}; choose from {CONTROLLERS}")
+
+
+def marl_controllers(cfg: AppConfig) -> dict[str, TrafficController]:
+    """One RLController per junction, all around one loaded copy of the shared ``ppo_grid`` policy."""
+    from stable_baselines3 import PPO  # optional: needs requirements-rl.txt
+
+    from src.control.rl.agent import VARIANTS, RLController, resolve_policy_path
+
+    path = resolve_policy_path(cfg.rl.models_dir, VARIANTS["marl"], cfg.controllers.rl.model_grid)
+    meta = json.loads((path / "metadata.json").read_text(encoding="utf-8"))
+    if meta.get("network") != cfg.net.name:
+        raise ConfigurationError(f"Policy {meta['model_id']} was trained on network {meta.get('network')!r}, "
+                                 f"not {cfg.net.name!r}")
+    policy = PPO.load(path / "model.zip", device="cpu")
+    return {i: RLController.from_policy(cfg, policy, meta, path, "marl") for i in cfg.net.ids}
 
 
 def load_predictor(cfg: AppConfig, model_id: str | None = None, intersection_id: str | None = None) -> Predictor:
@@ -123,6 +140,8 @@ def build_controllers(name: str, cfg: AppConfig, spec: "SimulationSpec") -> Traf
     if len(cfg.net.ids) == 1:
         schedule = schedules[cfg.intersection.id] if isinstance(schedules, Mapping) else schedules
         return build_controller(name, cfg, schedule)
+    if name == "marl":
+        return marl_controllers(cfg)
     out = {}
     for inter_id in cfg.net.ids:
         schedule = schedules.get(inter_id) if isinstance(schedules, Mapping) else schedules

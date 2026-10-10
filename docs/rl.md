@@ -93,3 +93,64 @@ over-estimated RL (they contained no surge and a heavy Friday).
 * One training seed per variant: RL results vary between seeds, and that variance was not measured.
 * Training and evaluation are in SUMO; a learned policy must never control real signals without
   certified hardware, independent safety systems and authorisation (spec §96).
+
+## 7. Multi-agent RL on the 2×2 grid (`ppo_grid_v1`, milestone 5)
+
+**Design.** One PPO policy is shared by the four junctions (parameter sharing), and each junction
+is one agent:
+* **Observation:** the usual 23 values of its own `TrafficState` plus a "may act now" flag
+  (24 values).
+* **Action:** keep / switch, through that junction's own `SafetyLayer`.
+* **Reward:** `compute_reward` on its own states, with the same weights as above.
+* **Clock:** all junctions step together on one network clock (`AlignedDecisionSchedule`: every
+  5 s while a green may be ended). A junction that may not act (yellow, all-red, before the
+  minimum green) gets flag 0 and keeps its phase. The flag is the lesson of `ppo_v1`, whose ignored
+  actions carried no signal.
+* **Deployment:** the `marl` controller (`build_controllers("marl")` on a network) creates one
+  `RLController` per junction around one loaded copy of the policy, asked on the same clock with
+  the flag set to 1. Controllers still see only their own junction's `TrafficState`.
+* **Interaction:** agents interact only through the traffic they send each other. There is no
+  communication and no neighbour reward.
+
+**Training.**
+* `python -m src.control.rl.train --variant ppo_grid`, with `src/control/rl/grid_environment.py`:
+  4 SUMO grid simulations in worker processes × 4 junctions = 16 agents in one
+  stable-baselines3 `VecEnv`.
+* Episodes, PPO settings, `VecNormalize`, training days and the 2 validation days are the same as
+  for `ppo_v2`.
+* 1 204 224 junction steps (each junction sees about as much experience as `ppo_v2` had in total),
+  1 900 junction-episodes, **50 min on a 4-core laptop CPU**. A 20 000-step pilot measured the
+  speed first.
+
+Validation (2 days) by checkpoint, mean wait in s:
+
+| Checkpoint | 200k | 400k | 600k | 800k | 1.0M | 1.2M | final (selected) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Validation wait | 11.73 | **19.63** | 11.11 | 11.12 | 11.09 | 11.13 | **11.02** |
+
+Training was unstable: the policy collapsed at 400k (worst-direction wait 39 s), then recovered
+and stayed on a plateau of about 11.1 s.
+
+**Test week** (grid, 7 held-out days, same seeds as `docs/experiments.md` §5.5; details in §5.6):
+
+| Controller | Avg wait (s) | vs adaptive (paired) | Days lower | Incident window | Max queue | Worst dir wait | Jain |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| adaptive | 10.17 | – | – | 9.04 | 15.6 | 11.33 | 0.992 |
+| **marl** (`ppo_grid_v1`) | 10.52 | **+3.4 %** | 1/7 | 10.26 | 17.6 | 11.79 | **0.994** |
+| predictive (random forest) | 10.21 | +0.4 % | – | 9.27 | 14.7 | 12.67 | 0.980 |
+
+**Reading.**
+* **The shared multi-agent policy does not beat the adaptive controller.** It is +3.4 % on mean
+  wait, worse on 6 of 7 days, with its largest losses on the quiet weekend days (Saturday +9.6 %, Sunday +11.1 %). It
+  is close on weekdays (Friday −1.3 %).
+* That is the same picture as the single intersection (`rl` +5.2 %).
+* It is worse in the one incident window (+13.5 %) and has longer maximum queues.
+* It is the **fairest controller**: Jain 0.994, and the worst-served approach waits 6.5–7.0 %
+  less than under either predictive variant.
+* Learning from four junctions at once did not overcome the limits found in section 5.
+
+**Limitations.**
+* One training seed; checkpoint selection on 2 validation days (the instability at 400k shows
+  how fragile one run is).
+* Independent learners: no neighbour reward, no communication, no coordination signal.
+* Synthetic demand, SUMO only. A learned policy must never control real signals (spec §96).

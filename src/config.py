@@ -183,6 +183,7 @@ class PredictiveControllerConfig:
 class RLControllerConfig:
     model: str | None = None         # policy id under models/rl for `rl`; None = latest ppo_v*
     model_pred: str | None = None    # policy id for `rl_pred`; None = latest ppo_pred_v*
+    model_grid: str | None = None    # shared multi-agent policy for `marl` on a network; None = latest ppo_grid_v*
     decision_interval: float = 5.0   # seconds between agent decisions while green
     query_after_min_green: bool = True  # only ask the agent once a switch is allowed
 

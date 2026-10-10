@@ -127,6 +127,28 @@ class DecisionSchedule:
         return due
 
 
+class AlignedDecisionSchedule(DecisionSchedule):
+    """Like :class:`DecisionSchedule`, but on one clock shared by all junctions of a network.
+
+    A junction may act at every multiple of ``interval`` seconds while its green may be ended. The
+    multi-agent grid environment steps all junctions together on that clock, and the deployed
+    ``marl`` controller uses the same schedule, so each junction is asked at identical moments in
+    training and in use.
+    """
+
+    def should_query(self, state: TrafficState) -> bool:
+        inter = state.intersection()
+        if not inter.signal_phase.is_green or inter.time_in_phase < self.min_green:
+            return False
+        ticks = state.sim_time / self.interval
+        return abs(ticks - round(ticks)) < 1e-6
+
+
+def with_act_flag(obs: np.ndarray, can_act: bool) -> np.ndarray:
+    """Observation for the shared multi-agent policy: the usual vector + 1 if this junction may act now."""
+    return np.append(obs, np.float32(can_act)).astype(np.float32)
+
+
 class ObservationNormalizer:
     """Running-statistics normalisation saved from training (stable-baselines3 VecNormalize)."""
 

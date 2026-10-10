@@ -122,3 +122,39 @@ def test_observation_normalizer_round_trip():
     assert out[0] == pytest.approx(1.0, abs=1e-4) and out[1] == pytest.approx(2.0)   # second value clipped
     again = ObservationNormalizer.from_dict(n.to_dict())
     assert np.allclose(again(np.array([0.5, 0.0], dtype=np.float32)), [0.0, 0.0])
+
+
+def test_aligned_schedule_asks_on_one_network_clock():
+    from src.control.rl.observation import AlignedDecisionSchedule
+
+    sched = AlignedDecisionSchedule(5, min_green=10)
+    # green started at t = 3: allowed once 10 s of green have passed, then only on multiples of 5 s
+    asked = [t for t in range(3, 30) if sched.should_query(_green_at(t, t - 3))]
+    assert asked == [15, 20, 25]
+    assert asked == [t for t in range(3, 30) if sched.should_query(_green_at(t, t - 3))]   # stateless
+    assert not sched.should_query(_at(P.NS_YELLOW, 30)) and not sched.should_query(_at(P.ALL_RED, 35))
+
+
+def test_act_flag_observation():
+    from src.control.rl.observation import with_act_flag
+
+    obs = build_observation(make_state(P.NS_GREEN, 12), None, 60, False)
+    flagged, blocked = with_act_flag(obs, True), with_act_flag(obs, False)
+    assert flagged.shape == (observation_size(False) + 1,) and flagged.dtype == np.float32
+    assert flagged[-1] == 1.0 and blocked[-1] == 0.0 and np.array_equal(flagged[:-1], obs)
+
+
+def test_marl_controller_uses_the_network_clock_and_the_flag():
+    from src.control.rl.agent import RLController
+
+    class FakeController(RLController):
+        def _act(self, obs):
+            self.seen.append(obs)
+            return 0, np.array([0.9, 0.1])
+
+    c = FakeController(None, use_prediction=False, max_green=60, decision_interval=5, min_green_gate=10,
+                       model_version="fake_grid_v1", aligned=True)
+    c.seen = []
+    asked = [t for t in range(3, 30) if c.decide(_green_at(t, t - 3)).reason.get("rule") == "rl"]
+    assert asked == [15, 20, 25]                        # same moments as AlignedDecisionSchedule in training
+    assert all(o.shape == (observation_size(False) + 1,) and o[-1] == 1.0 for o in c.seen)

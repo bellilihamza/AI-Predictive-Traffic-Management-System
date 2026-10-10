@@ -428,6 +428,46 @@ every day, while the morning peak goes the other way. As in §5.4, the predictiv
 stays within about ±0.5 % of plain adaptive control over the day, so a slightly different forecast
 cannot change much. All data is synthetic / simulated.
 
+### 5.6 Multi-agent RL (`marl`, shared policy `ppo_grid_v1`, milestone 5)
+
+Same grid test week, demand seed 2026 and SUMO seed base 101 as §5.5, so the comparison with
+adaptive and predictive is paired by day (seeds checked identical). Design and training are in
+`docs/rl.md` §7. Run: `experiments/day_evaluation/20261010-014635-grid-test/`
+(`python scripts/evaluate_days.py --network grid --split test --controllers marl --model random_forest_grid_v2`;
+`--model` only sets where the test dates are read from, and `marl` uses no forecast).
+
+| Controller | Avg wait (s) | Avg queue | Max queue | Travel time (s) | AM peak | PM peak | Incident window | Worst dir wait | Jain | Stops/veh |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| adaptive | 10.17 | 5.26 | 15.6 | 92.67 | 11.57 | 11.59 | 9.04 | 11.33 | 0.992 | 1.37 |
+| **marl** | 10.52 | 5.40 | 17.6 | 92.64 | 11.79 | 11.57 | 10.26 | 11.79 | **0.994** | 1.33 |
+| predictive + random forest | 10.21 | 5.26 | 14.7 | 92.29 | 11.14 | 11.41 | 9.27 | 12.67 | 0.980 | 1.32 |
+| predictive + LSTM | 10.14 | 5.23 | 15.6 | 92.21 | 11.32 | 11.16 | 9.42 | 12.60 | 0.979 | 1.32 |
+
+Paired per day, `marl` minus the other controller (negative = `marl` lower):
+
+| vs | Avg wait | Days `marl` lower | AM peak | PM peak | Worst dir wait | Max queue |
+|---|---:|---:|---:|---:|---:|---:|
+| adaptive | +0.35 s (+3.4 %) | 1/7 | +1.9 % | −0.2 % | +4.0 % | +12.8 % |
+| predictive + random forest | +0.31 s (+3.0 %) | 1/7 | +5.8 % | +1.4 % | −7.0 % (6/7) | +19.4 % |
+| predictive + LSTM | +0.38 s (+3.7 %) | 0/7 | +4.1 % | +3.6 % | −6.5 % (6/7) | +12.8 % |
+
+Per day (avg wait, s; adaptive → marl): Mon 9.88 → 10.23, Tue 11.65 → 11.80, Wed 11.24 → 11.27,
+Thu (incident) 10.92 → 11.30, Fri 11.41 → 11.26, Sat 8.38 → 9.19, Sun 7.70 → 8.56. Per-junction
+mean queues are within ±0.07 vehicles of adaptive.
+
+**What this shows.**
+* **Multi-agent RL does not beat the reactive adaptive controller on the grid** (+3.4 %, worse on
+  6 of 7 days). That matches the single-intersection result (§4: `rl` +5.2 %), and both
+  hand-designed controllers stay ahead.
+* It loses most on quiet weekend days and in the incident window (+13.5 %, one incident), and
+  it has longer maximum queues.
+* It is close to adaptive on busy weekdays (Friday −1.3 %, PM peak −0.2 %).
+* It treats approaches the most evenly of all four controllers (Jain 0.994), and its
+  worst-served approach waits 6.5–7 % less than under predictive control.
+* With one training seed, 2 validation days and 7 test days, none of these differences is
+  statistically established. The validation curve also shows one collapse during training
+  (`docs/rl.md` §7).
+
 ## 6. Milestone 6: emergency vehicle priority and green corridors
 
 Design: `docs/emergency.md`. Every experiment runs each seed twice with the same demand and SUMO

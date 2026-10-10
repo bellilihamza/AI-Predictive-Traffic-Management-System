@@ -11,7 +11,7 @@ class RunRequest(BaseModel):
     """Start a live simulation: either a named scenario or a synthetic day."""
 
     controller: str = Field("adaptive", description="fixed | fixed_tuned | fixed_coordinated | adaptive | predictive "
-                                                    "| rl | rl_pred")
+                                                    "| rl | rl_pred | marl (networks only)")
     network: str = Field("single", description="single or a network in configs/networks/ (e.g. grid)")
     scenario: str | None = Field(None, description="named scenario of the network (configs/scenarios.yaml for "
                                                   "single, configs/networks/<name>.yaml otherwise)")

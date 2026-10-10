@@ -197,8 +197,9 @@ junction feeding an internal approach (`NetworkConfig.upstream`) is read off the
 | `src/prediction/features.py` | Junction one-hot and upstream (neighbour) features on networks. |
 
 Controllers are unchanged: on a network, `fixed`, `fixed_tuned`, `adaptive` and `predictive` run
-one independent instance per junction, each behind its own `SafetyLayer`. RL policies stay
-single-intersection (multi-agent RL is future work). Single-intersection runs were verified to be
+one independent instance per junction, each behind its own `SafetyLayer`. The single-intersection RL
+policies (`rl`, `rl_pred`) stay single-intersection; on a network, `marl` runs one `RLController`
+per junction around one shared multi-agent policy (`ppo_grid`, `docs/rl.md` §7). Single-intersection runs were verified to be
 byte-identical before and after the session generalisation.
 
 Each network has its own history database (`datasets/traffic_<network>.db`) and forecast models

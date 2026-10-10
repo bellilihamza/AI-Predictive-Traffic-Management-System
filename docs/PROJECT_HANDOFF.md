@@ -89,7 +89,7 @@ Module map:
 | 2 Webster baseline + synthetic history + prediction + predictive controller | COMPLETE |
 | 3 PPO `rl` / `rl_pred` + comparison | COMPLETE |
 | 4 YOLO + ByteTrack → zones → `TrafficState` from video | **PARTIAL**: evaluated on the real cam_5 ground-truth sample (82 of 96 counted, 25.0 % per-movement error); unlabelled videos not evaluated |
-| 5 Dashboard + API; 2×2 grid with coordination and neighbour features | PARTIAL: LSTM/GRU done (ties the random forest; `docs/ai.md` §10); multi-agent RL not started |
+| 5 Dashboard + API; 2×2 grid with coordination and neighbour features | COMPLETE: LSTM/GRU (ties the random forest; `docs/ai.md` §10) and multi-agent RL (`marl`, +3.4 % wait vs adaptive; `docs/rl.md` §7) done |
 | 6 Emergency priority & green corridor | COMPLETE in simulation |
 
 ## E. Current milestone
@@ -115,7 +115,8 @@ each scored against the 96-vehicle ground truth, then documented the results:
 | `c63c266` | cam_7 evaluation (first 5 min, no ground truth) in `docs/vision.md` §6.4; no code or config change. |
 | `9a4a385` | cam_5 dawn / rain evaluated (no ground truth, §6.5); dawn `start_time` from its on-screen overlay, rain's time marked unknown. |
 | `61060c4` | `suppress_nested` in `tracker.py` (setting `vision.nested_box_suppression: 0.9`): a tracked box ≥ 90 % inside another is not passed on. cam_5 sample unchanged (82 / error 24, `counts.txt` identical), unassigned 23 → 21; east-zone inflation reduced only partly (§6.6). |
-| (code + docs) | LSTM / GRU forecasters (`src/prediction/models/lstm.py`, `seq_*` history columns, candidates when PyTorch is installed). Single: random forest stays selected (val 0.779 vs LSTM 0.794 / GRU 0.795). Grid: LSTM selected (`lstm_grid_v1`, val 0.748 vs RF 0.754) but final test skill equal (0.7490 vs 0.7494). Closed loop on the grid test week: −0.7 % wait for LSTM vs RF, within noise (`docs/experiments.md` §5.5). |
+| `71aaa80` | LSTM / GRU forecasters (`src/prediction/models/lstm.py`, `seq_*` history columns, candidates when PyTorch is installed). Single: random forest stays selected (val 0.779 vs LSTM 0.794 / GRU 0.795). Grid: LSTM selected (`lstm_grid_v1`, val 0.748 vs RF 0.754) but final test skill equal (0.7490 vs 0.7494). Closed loop on the grid test week: −0.7 % wait for LSTM vs RF, within noise (`docs/experiments.md` §5.5). |
+| (code + docs + policy) | Multi-agent RL: `src/control/rl/grid_environment.py` (4 simulations × 4 junction agents in one VecEnv), `AlignedDecisionSchedule` + "may act now" flag, `marl` controller (one `RLController` per junction around one shared policy), `train --variant ppo_grid`; policy `models/rl/ppo_grid_v1` (1.2M junction steps, 50 min). Grid test week: +3.4 % wait vs adaptive (1/7 days lower), Jain 0.994 (fairest) (`docs/rl.md` §7, `docs/experiments.md` §5.6). |
 
 ## G. Exact point where work stopped
 
@@ -140,7 +141,7 @@ sample; do not report any**.
   across tracker id switches, truck handling (fine-tuning / class rules), tracking at frame stride 2.
 * Env overrides for the vision model or stride (the CLI options exist on `process_video.py` only).
 * Fisheye undistortion; camera calibration; lane-level detection.
-* Multi-agent RL (the remaining milestone 5 item).
+* Multi-agent RL extensions: neighbour reward, communication, several training seeds, a full validation week.
 * Emergency-aware RL; emergency-vehicle detection from video; GPS / V2X input; hardware.
 * Applying SUMO-trained forecasters to camera data beyond a labelled domain-shift illustration.
 
@@ -194,7 +195,7 @@ minutes): occlusion by trees and id switches.
 
 Last full run, locally (Windows 11, Python 3.12.10, system SUMO 1.27.1 plus `eclipse-sumo` /
 `libsumo` 1.28.0 wheels in `.venv`, ultralytics 8.4.174, torch 2.14.1 CPU, trained models present,
-AIC21 files present): **261 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
+AIC21 files present): **267 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
 Frontend: lint/build OK, 5 Playwright tests passed (last run in the emergency milestone, cloud).
 
 | Location | Content |
@@ -219,7 +220,8 @@ Markers (auto-skip when the dependency is missing): `sumo`, `rl`, `vision`.
 * Latest commits:
 
 ```text
-(code)  Prediction: LSTM / GRU forecasters (milestone 5)
+(code)  RL: multi-agent shared policy on the grid (milestone 5)
+71aaa80 Prediction: LSTM / GRU forecasters (milestone 5)
 61060c4 Vision: suppress nested duplicate boxes after tracking
 9a4a385 Vision: cam_5 dawn / rain evaluation; dawn start time from its overlay
 c63c266 Vision docs: cam_7 evaluation (first 5 minutes, no ground truth)
@@ -526,7 +528,7 @@ python scripts/generate_history.py --network grid --weeks 5 --workers 4
 python -m src.prediction.train --network grid
 
 # 4. tests
-python -m pytest -q                                   # last local run: 261 passed (AIC21 files present)
+python -m pytest -q                                   # last local run: 267 passed (AIC21 files present)
 python -m pytest -q -m "not sumo"                     # quick run without SUMO
 python -m pytest -q tests/unit/test_vision.py tests/integration/test_aicity21_data.py -rs
 
@@ -601,6 +603,7 @@ forecasting models were trained on SUMO data, so the predictive controller is re
   was tried and rejected (it dropped a queued, occluded vehicle).
 * The cam_7 check: geometry matches the real frame; a re-trace with the cam_5 settings was tried on
   frames 2400–7200 and rejected (drift); the first 5 minutes are documented in §6.4.
+* The multi-agent RL (`marl`, `ppo_grid_v1`) and its evaluation (`docs/rl.md` §7, `docs/experiments.md` §5.6).
 * The LSTM / GRU forecasters and their evaluation (`docs/ai.md` §10, `docs/experiments.md` §5.5).
 * The cam_5 dawn / rain runs (§6.5) and nested-box suppression (§6.6); class-agnostic NMS alone
   would not help (most nested pairs are the same class).
@@ -626,7 +629,7 @@ repository's configured author, without a Claude co-author line.
    feature/ai-traffic-prediction, in sync with origin.
 2. Verify the environment (.venv, requirements, sumo --version, trained models present or
    regenerate them as in section P) and the AIC21 files under datasets/external/aicity2021/.
-3. Run python -m pytest -q and report the exact result (last: 261 passed).
+3. Run python -m pytest -q and report the exact result (last: 267 passed).
 4. Re-run the cam_5 sample once (process_video.py --camera aicity21_cam_5_sample, then
    evaluate_counting.py) and confirm it still gives 82 counted, error 24, before changing anything.
 5. Do section Q: the rest of cam_5 full (add --start-frame first, with a test), with annotated
