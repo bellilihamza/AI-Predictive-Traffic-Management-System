@@ -1,7 +1,8 @@
 # Project handoff: continuing locally with Claude Code
 
 First written at the end of the cloud session (2026-10-08); updated at the end of the first local
-session (2026-10-08), which ran the real AI City video. Branch: `feature/ai-traffic-prediction`
+session (2026-10-08), which ran the real AI City video; final update at the end of the second local
+session (2026-10-10), which closed all milestones. Branch: `feature/ai-traffic-prediction`
 (renamed on GitHub from the cloud session's branch). It records exactly where the work stopped and
 how to continue on a local machine (Windows first, Linux/macOS alternatives given). Read this file
 completely before changing anything.
@@ -29,7 +30,9 @@ video, and no result here comes from a real signal.
 
 **Milestone 4 limitations.**
 * Accuracy is measured on **one labelled minute only** (cam_5 sample): **82 of 96 vehicles
-  counted, absolute per-movement error 24 (25.0 %), segment RMSE 0.59**, `yolo11n` on CPU.
+  counted, absolute per-movement error 24 (25.0 %), segment RMSE 0.59**, `yolo11n` on CPU. This is
+  our simplified measure, not the official AI City score. That minute was also the clip the fixes
+  were developed on.
 * cam_5 frames 6900–9900, cam_5 dawn / rain and cam_7's first 5 minutes were checked for
   **plausibility only, without ground truth; they do not establish accuracy**.
 * Known failure cases:
@@ -47,25 +50,27 @@ video, and no result here comes from a real signal.
 * One training seed and 7 test days: not statistically established (`docs/rl.md` §7,
   `docs/experiments.md` §5.6).
 
-**Frontend verification** (local, Windows, Node 24.17, this commit's code):
+**Frontend verification** (local, Windows, Node 24.17, code at `4fbc6ce`):
 * `npm ci`: OK. npm reports 5 high-severity audit findings; they were not changed.
 * `npm run lint`: exit 0.
 * `npm run build`: exit 0.
 * `npx playwright test` (Playwright 1.56.1, 5 tests): **5 passed**.
-  * The first run failed 1 test: the Experiments page opened on the newest test run, the
-    marl-only one. Fixed: it now opens on the newest run that compares controllers.
+  * Run 1: no test ran (Chromium 1194 missing; all 5 failed at browser launch).
+  * Run 2: 4 passed, 1 failed. The Experiments page opened on the newest test run, the marl-only
+    one; fixed, it now opens on the newest run that compares controllers.
+  * Run 3: 5 passed.
   * Playwright's installer stalled while unpacking Chromium 1194, so the run used that same
     Chromium, unpacked by hand, through `CHROMIUM_PATH`.
 * Checked in the dashboard:
   * `marl` is disabled ("unavailable") on the single intersection and enabled on the grid;
   * adaptive and predictive are enabled on both.
   * The e2e tests cover predictive (single and grid) and the switch to adaptive.
-* Before this commit, grid `predictive` was unavailable: `configs/networks/grid.yaml` pinned
+* Before `4fbc6ce`, grid `predictive` was unavailable: `configs/networks/grid.yaml` pinned
   `random_forest_grid_v1`, which git holds without weights. It is now unpinned (newest grid model,
   as on the single intersection).
 
 **Key commits.**
-* (this commit) close milestone 4, grid forecaster unpinned, Experiments default, final handoff;
+* `4fbc6ce` close milestone 4, grid forecaster unpinned, Experiments default, final handoff;
 * `ac264c5` `--start-frame`, cam_5 frames 6900–9900;
 * `47edf13` multi-agent RL;
 * `71aaa80` LSTM / GRU;
@@ -207,12 +212,13 @@ each scored against the 96-vehicle ground truth, then documented the results:
 | `71aaa80` | LSTM / GRU forecasters (`src/prediction/models/lstm.py`, `seq_*` history columns, candidates when PyTorch is installed). Single: random forest stays selected (val 0.779 vs LSTM 0.794 / GRU 0.795). Grid: LSTM selected (`lstm_grid_v1`, val 0.748 vs RF 0.754) but final test skill equal (0.7490 vs 0.7494). Closed loop on the grid test week: −0.7 % wait for LSTM vs RF, within noise (`docs/experiments.md` §5.5). |
 | `47edf13` | Multi-agent RL: `src/control/rl/grid_environment.py` (4 simulations × 4 junction agents in one VecEnv), `AlignedDecisionSchedule` + "may act now" flag, `marl` controller (one `RLController` per junction around one shared policy), `train --variant ppo_grid`; policy `models/rl/ppo_grid_v1` (1.2M junction steps, 50 min). Grid test week: +3.4 % wait vs adaptive (1/7 days lower), Jain 0.994 (fairest) (`docs/rl.md` §7, `docs/experiments.md` §5.6). |
 | `ac264c5` | `--start-frame` on `process_video.py` (frames before it decoded and dropped, not seeked; times stay the video's; the shadow signal starts there). cam_5 frames 6900–9900 (5 min, never used before, no ground truth): 300 counted, 25 % unassigned (sample 20 %), 60 / min (per minute 45–80), same movement pattern, east-zone arrivals 2.5× the east-leg counts; failure cases: east pole, far north queue (`docs/vision.md` §6.7). cam_5 sample unchanged (82 / error 24, `counts.txt` byte-identical). |
-| (docs + config + frontend) | Milestone 4 closed as complete with limitations; `configs/networks/grid.yaml` no longer pins `random_forest_grid_v1` (no weights in git), so grid `predictive` works with the newest grid model; the Experiments page opens on the newest run that compares controllers; e2e checks `marl` is unavailable on the single intersection; final status section. Frontend lint / build OK, 5 of 5 Playwright passed. |
+| `4fbc6ce` | Milestone 4 closed as complete with limitations; `configs/networks/grid.yaml` no longer pins `random_forest_grid_v1` (no weights in git), so grid `predictive` works with the newest grid model; the Experiments page opens on the newest run that compares controllers; e2e checks `marl` is unavailable on the single intersection; final status section. Frontend lint / build OK, 5 of 5 Playwright passed. |
 
 ## G. Exact point where work stopped
 
-All fixes above are committed and pushed; the working tree is clean apart from the untracked local
-`models/prediction/*_v2` folders (see J.1). The real results are in `docs/vision.md` §6. cam_7
+All work above is committed and pushed; the working tree is clean apart from the four untracked
+local forecaster folders `models/prediction/random_forest_v2`, `random_forest_v3`,
+`random_forest_grid_v2` and `lstm_grid_v1` (kept local on purpose; see J.1 and "Final status"). The real results are in `docs/vision.md` §6. cam_7
 (first 5 minutes) has been run and judged for plausibility only (§6.4): its config was kept as
 digitised, because re-tracing its lines failed. cam_5 dawn and rain (5 minutes each) have been run
 and judged the same way (§6.5). Nested duplicate boxes are now suppressed after tracking (§6.6).
@@ -242,8 +248,7 @@ sample; do not report any**.
 * Vision: COCO-pretrained `yolo11n` without fine-tuning (close-up trucks labelled "car", some
   close-up and far vehicles missed); hand-drawn zones, one ground scale per camera (speeds
   approximate, worse on fisheye); queues inferred from tracked stopped vehicles; the real signal
-  state in a video is not observed (shadow controller is advisory); CPU speed 4.7–9.7 frames/s for
-  yolo11n on an i5-1135G7, below the video's 10 fps.
+  state in a video is not observed (shadow controller is advisory); CPU speed 4.4–12.2 processed frames/s for `yolo11n` + ByteTrack on the real 1280×960 cam_5 video (i5-1135G7, 4 cores, CPU), depending on machine load, sometimes above the video's 10 fps; `yolo11s` 2.7–3.2.
 * cam_5 movement lines are re-traced from tracked vehicles (seeded by the screenshot arrows); m10
   keeps its arrow (one vehicle in the tracing window). cam_7 lines are screenshot arrows only: they
 match the real frame, but re-tracing them failed (§6.4). On cam_7 the approach measurements
@@ -313,7 +318,7 @@ Markers (auto-skip when the dependency is missing): `sumo`, `rl`, `vision`.
 * Latest commits:
 
 ```text
-(docs)  Close milestone 4 with limitations; grid forecaster unpinned; final handoff
+4fbc6ce Close milestone 4 with limitations; grid forecaster unpinned; final handoff
 ac264c5 Vision: --start-frame; cam_5 frames 6900-9900 evaluated (no ground truth)
 47edf13 feat(rl): complete multi-agent grid controller evaluation (milestone 5)
 71aaa80 Prediction: LSTM / GRU forecasters (milestone 5)
@@ -334,11 +339,23 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 
 ## M. Files created / modified recently
 
-* `--start-frame`: `src/vision/video_processor.py` (`VideoReader.frames(start)`,
+* `4fbc6ce`: `configs/networks/grid.yaml` (`prediction_model: null`),
+  `frontend/components/ExperimentsView.tsx` (default run), `frontend/e2e/smoke.spec.ts`, `docs/ai.md`,
+  `PROJECT_SPEC.md`, `README.md`, this file.
+* `47edf13` (multi-agent RL): `src/control/rl/grid_environment.py` (new), `src/control/rl/{agent,observation,train}.py`,
+  `src/simulation/scenario_runner.py`, `src/config.py`, `configs/default.yaml`, backend `routes.py` / `schemas`,
+  `backend/tests/test_api.py`, `tests/simulation/test_rl.py`, `tests/unit/test_rl_observation.py`,
+  `models/rl/ppo_grid_v1/`, `experiments/day_evaluation/20261010-014635-grid-test/` (summaries),
+  `docs/{rl,experiments,architecture}.md`, `PROJECT_SPEC.md`, `README.md`, this file.
+* `71aaa80` (LSTM / GRU): `src/prediction/models/lstm.py` (new), `src/prediction/{features,inference,train}.py`,
+  `src/prediction/models/baseline.py`, `tests/unit/test_prediction.py`,
+  `experiments/day_evaluation/20261009-221003-grid-test/` (summaries), `docs/{ai,experiments}.md`,
+  `PROJECT_SPEC.md`, `README.md`, this file.
+* `ac264c5` `--start-frame`: `src/vision/video_processor.py` (`VideoReader.frames(start)`,
   `ShadowSignal.reset(start_time)`, `VideoTrafficSource(start_frame=)`), `scripts/process_video.py`,
   `tests/integration/test_vision_video.py`, `docs/vision.md` §5 / §6.7, `PROJECT_SPEC.md`, `README.md`,
   this file.
-* Local session (b576bb1 → docs): `src/vision/aicity.py` (`assign_movement`, `_project`,
+* Local session (b576bb1 → 2c6711c): `src/vision/aicity.py` (`assign_movement`, `_project`,
   `retrace_movements`), `src/vision/lane_mapper.py` (re-emitted ids), `src/config.py`
   (`vision_overrides`), `scripts/process_video.py` (`--model`, `--frame-stride`),
   `scripts/trace_movement_lines.py` (new), `configs/cameras/aicity21_cam_5.yaml` (re-traced lines,
@@ -491,8 +508,7 @@ Scripts:
   writes `accuracy.json` and prints a markdown table (truth, predicted, absolute and relative count
   error, segment RMSE, processing fps); per movement/class detail in `accuracy.json`.
 
-Measured: cam_5 sample (real video) 4.7–9.7 processed frames/s for `yolo11n` + ByteTrack on
-1280×960 (i5-1135G7, 4 cores, varies with load), `yolo11s` 3.2; synthetic clip ≈ 16–17. Accuracy:
+Measured: 4.4–12.2 processed frames/s for `yolo11n` + ByteTrack on the real 1280×960 cam_5 video (i5-1135G7, 4 cores, CPU), depending on machine load, sometimes above the video's 10 fps; `yolo11s` 2.7–3.2; synthetic clip ≈ 16–17. Accuracy:
 "Validation status" below and `docs/vision.md` §6.
 
 ## Dataset status (AI City Challenge 2021 Track 1: Multi-Class Multi-Movement Vehicle Counting)
@@ -678,7 +694,7 @@ cd frontend; npm install; npm run dev             # terminal 2 -> http://localho
 Shadow mode is built into `process_video.py` (`--controller fixed|adaptive`; advisory only;
 forecasting models were trained on SUMO data, so the predictive controller is refused on video).
 
-## Q. Exact next development task
+## Q. Optional next work (no milestone open)
 
 **Evaluate the unlabelled AI City videos with the current pipeline, honestly (no ground truth).**
 
@@ -709,6 +725,7 @@ forecasting models were trained on SUMO data, so the predictive controller is re
 * The multi-agent RL (`marl`, `ppo_grid_v1`) and its evaluation (`docs/rl.md` §7, `docs/experiments.md` §5.6).
 * The LSTM / GRU forecasters and their evaluation (`docs/ai.md` §10, `docs/experiments.md` §5.5).
 * `--start-frame` and the cam_5 frames 6900–9900 run (§6.7).
+* The `4fbc6ce` changes: grid forecaster unpinned (newest grid model), Experiments page default run.
 * The cam_5 dawn / rain runs (§6.5) and nested-box suppression (§6.6); class-agnostic NMS alone
   would not help (most nested pairs are the same class).
 * The cam_5 / cam_7 configs (adjust coordinates only if the real frame shows a mismatch).

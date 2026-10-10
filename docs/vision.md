@@ -111,9 +111,9 @@ Outputs go to `experiments/vision/<run>/` (git-ignored, derived from licensed vi
 `--start-frame N` decodes and drops the first N frames (about 440 frames/s; seeking is not used,
 because it can land on the wrong frame in compressed video), and the shadow signal starts there.
 
-Speed: on the real 1280×960 AI City video, `yolo11n` + ByteTrack runs at 4.4–11.0 processed frames
-per second on an Intel i5-1135G7 laptop CPU (4 cores), depending on machine load; that is below the
-video's 10 fps. `yolo11s` runs at 3.2. On a synthetic clip made from the ultralytics sample photo
+Speed: on the real 1280×960 AI City video, `yolo11n` + ByteTrack runs at 4.4–12.2 processed frames
+per second on an Intel i5-1135G7 laptop CPU (4 cores), depending on machine load: sometimes above the
+video's 10 fps, often below it. `yolo11s` runs at 2.7–3.2. On a synthetic clip made from the ultralytics sample photo
 (810×1080) `yolo11n` ran at ≈ 16–17. `frame_stride: 2` barely saves time on the real video and
 breaks the tracking of fast vehicles (section 6).
 
@@ -523,7 +523,8 @@ The same cause is visible in the annotated frames.
   counted again in the approach measurements.
 * Only one minute of real video has ground truth, so the accuracy figures come from the clip that
   was also used for development.
-* CPU speed (4.7–9.7 frames/s for `yolo11n`) is below the 10 fps of the AI City video.
+* CPU speed (4.4–12.2 frames/s for `yolo11n`, depending on machine load) is often below the 10 fps
+  of the AI City video, so real-time processing is not guaranteed.
 * Queues are inferred from tracked stopped vehicles, so a queue longer than the visible zone is
   undercounted.
 * The real signal is not observed; the shadow controller's decisions are advisory.
