@@ -10,6 +10,8 @@ Usage:
     python scripts/process_video.py --camera aicity_cam_1 --max-seconds 120 --store
     # another detector or frame stride than configs/default.yaml (vision.model / vision.frame_stride)
     python scripts/process_video.py --camera aicity_cam_1 --model yolo11s.pt --frame-stride 2
+    # part of a video: 5 minutes from frame 6900 (frame numbers and times stay those of the whole video)
+    python scripts/process_video.py --camera aicity21_cam_5 --start-frame 6900 --max-seconds 300
 
 Writes experiments/vision/<camera>-<timestamp>/ (git-ignored: derived from licensed video):
     states.jsonl        one TrafficState per second (source CAMERA)
@@ -118,12 +120,17 @@ def main() -> None:
     parser.add_argument("--reference-image", type=Path, default=None,
                         help="like --reference-frame, but draw on this image of the same view")
     parser.add_argument("--annotate", action="store_true", help="also write annotated.mp4")
-    parser.add_argument("--max-seconds", type=float, default=None, help="stop after this much video")
+    parser.add_argument("--max-seconds", type=float, default=None,
+                        help="stop after this much video (counted from --start-frame)")
+    parser.add_argument("--start-frame", type=int, default=0,
+                        help="first frame to process; earlier frames are decoded and skipped")
     parser.add_argument("--store", action="store_true", help="store minute rows in datasets/traffic_camera.db")
     parser.add_argument("--model", default=None, help="YOLO weights instead of vision.model (e.g. yolo11s.pt)")
     parser.add_argument("--frame-stride", type=int, default=None,
                         help="process every n-th frame instead of vision.frame_stride")
     args = parser.parse_args()
+    if args.start_frame < 0:
+        raise SystemExit(f"--start-frame must be >= 0, got {args.start_frame}")
 
     cfg = load_config()
     try:
@@ -173,7 +180,7 @@ def main() -> None:
     else:
         on_frame = None
 
-    source = VideoTrafficSource(camera, cfg.vision, tracker, shadow, counter, on_frame)
+    source = VideoTrafficSource(camera, cfg.vision, tracker, shadow, counter, on_frame, start_frame=args.start_frame)
     aggregator = MinuteAggregator(camera.intersection_id)
     observed = {d.value for d in camera.observed}
     rows: list[dict] = []
@@ -184,7 +191,7 @@ def main() -> None:
             f.write(json.dumps({**state.to_dict(), "metadata": dict(state.metadata),
                                 "phase": state.intersection().signal_phase.value}) + "\n")
             rows.extend(r for r in aggregator.add(state) if r["direction"] in observed)
-            seconds = state.sim_time
+            seconds = state.sim_time - source.start_seconds
             if args.max_seconds and seconds >= args.max_seconds:
                 break
     states.close()   # releases the video and finishes the movement counter
@@ -212,6 +219,7 @@ def main() -> None:
         else str(cfg.vision.cameras_dir / f"{args.camera}.yaml"), "data_label": camera.data_label, "shadow_note": SHADOW_NOTE,
         "model": cfg.vision.model, "tracker": cfg.vision.tracker,
         "nested_box_suppression": cfg.vision.nested_box_suppression, "shadow_controller": args.controller,
+        "start_frame": args.start_frame, "start_seconds": source.start_seconds,
         "video_seconds": seconds, "fps_video": stats.fps_video, "frames_decoded": stats.frames_decoded,
         "frames_processed": stats.frames_processed, "frame_stride": cfg.vision.frame_stride,
         "processing_seconds": round(stats.processing_seconds, 1),

@@ -88,7 +88,7 @@ Module map:
 | 1 SUMO + TraCI + `TrafficState` + fixed/adaptive + safety + metrics | COMPLETE |
 | 2 Webster baseline + synthetic history + prediction + predictive controller | COMPLETE |
 | 3 PPO `rl` / `rl_pred` + comparison | COMPLETE |
-| 4 YOLO + ByteTrack → zones → `TrafficState` from video | **PARTIAL**: evaluated on the real cam_5 ground-truth sample (82 of 96 counted, 25.0 % per-movement error); unlabelled videos not evaluated |
+| 4 YOLO + ByteTrack → zones → `TrafficState` from video | **PARTIAL**: evaluated on the real cam_5 ground-truth sample (82 of 96 counted, 25.0 % per-movement error); unlabelled cam_5 (5 more daytime minutes, dawn, rain) and cam_7 (5 min) checked for plausibility only |
 | 5 Dashboard + API; 2×2 grid with coordination and neighbour features | COMPLETE: LSTM/GRU (ties the random forest; `docs/ai.md` §10) and multi-agent RL (`marl`, +3.4 % wait vs adaptive; `docs/rl.md` §7) done |
 | 6 Emergency priority & green corridor | COMPLETE in simulation |
 
@@ -96,8 +96,9 @@ Module map:
 
 **Milestone 4, real-video validation** on the AI City Challenge 2021 Track 1 data. The cam_5
 ground-truth sample is done (see "Validation status"); cam_7's first 5 minutes were checked for
-plausibility (no ground truth; `docs/vision.md` §6.4), and so were cam_5 dawn and rain (§6.5).
-The rest of cam_5 full is next.
+plausibility (no ground truth; `docs/vision.md` §6.4), and so were cam_5 dawn and rain (§6.5) and
+frames 6900–9900 of cam_5 full (§6.7). Next: decide whether to close milestone 4 with its
+documented limitations, or to do the remaining optional items of section Q.
 
 ## F. Exact last completed task
 
@@ -116,7 +117,8 @@ each scored against the 96-vehicle ground truth, then documented the results:
 | `9a4a385` | cam_5 dawn / rain evaluated (no ground truth, §6.5); dawn `start_time` from its on-screen overlay, rain's time marked unknown. |
 | `61060c4` | `suppress_nested` in `tracker.py` (setting `vision.nested_box_suppression: 0.9`): a tracked box ≥ 90 % inside another is not passed on. cam_5 sample unchanged (82 / error 24, `counts.txt` identical), unassigned 23 → 21; east-zone inflation reduced only partly (§6.6). |
 | `71aaa80` | LSTM / GRU forecasters (`src/prediction/models/lstm.py`, `seq_*` history columns, candidates when PyTorch is installed). Single: random forest stays selected (val 0.779 vs LSTM 0.794 / GRU 0.795). Grid: LSTM selected (`lstm_grid_v1`, val 0.748 vs RF 0.754) but final test skill equal (0.7490 vs 0.7494). Closed loop on the grid test week: −0.7 % wait for LSTM vs RF, within noise (`docs/experiments.md` §5.5). |
-| (code + docs + policy) | Multi-agent RL: `src/control/rl/grid_environment.py` (4 simulations × 4 junction agents in one VecEnv), `AlignedDecisionSchedule` + "may act now" flag, `marl` controller (one `RLController` per junction around one shared policy), `train --variant ppo_grid`; policy `models/rl/ppo_grid_v1` (1.2M junction steps, 50 min). Grid test week: +3.4 % wait vs adaptive (1/7 days lower), Jain 0.994 (fairest) (`docs/rl.md` §7, `docs/experiments.md` §5.6). |
+| `47edf13` | Multi-agent RL: `src/control/rl/grid_environment.py` (4 simulations × 4 junction agents in one VecEnv), `AlignedDecisionSchedule` + "may act now" flag, `marl` controller (one `RLController` per junction around one shared policy), `train --variant ppo_grid`; policy `models/rl/ppo_grid_v1` (1.2M junction steps, 50 min). Grid test week: +3.4 % wait vs adaptive (1/7 days lower), Jain 0.994 (fairest) (`docs/rl.md` §7, `docs/experiments.md` §5.6). |
+| (code + docs) | `--start-frame` on `process_video.py` (frames before it decoded and dropped, not seeked; times stay the video's; the shadow signal starts there). cam_5 frames 6900–9900 (5 min, never used before, no ground truth): 300 counted, 25 % unassigned (sample 20 %), 60 / min (per minute 45–80), same movement pattern, east-zone arrivals 2.5× the east-leg counts; failure cases: east pole, far north queue (`docs/vision.md` §6.7). cam_5 sample unchanged (82 / error 24, `counts.txt` byte-identical). |
 
 ## G. Exact point where work stopped
 
@@ -125,15 +127,14 @@ All fixes above are committed and pushed; the working tree is clean apart from t
 (first 5 minutes) has been run and judged for plausibility only (§6.4): its config was kept as
 digitised, because re-tracing its lines failed. cam_5 dawn and rain (5 minutes each) have been run
 and judged the same way (§6.5). Nested duplicate boxes are now suppressed after tracking (§6.6).
-The rest of cam_5 full has not been processed: that is the next task
-(section Q). There are still **no ground-truth results for anything but the 1-minute cam_5
+Frames 6900–9900 of cam_5 full have been run with the new `--start-frame` option and judged the
+same way (§6.7); frames 9900–18 000 have not been processed (optional, section Q). There are still **no ground-truth results for anything but the 1-minute cam_5
 sample; do not report any**.
 
 ## H. Not implemented yet
 
-* Evaluation of the rest of the unlabelled videos: cam_5 full beyond the scored minute and the
-  tracing window (needs a `--start-frame` option on `process_video.py`), cam_7 beyond its first 5
-  minutes, cam_7 dawn / rain (no configs).
+* Evaluation of the rest of the unlabelled videos: cam_5 full frames 9900–18 000, cam_7 beyond
+  its first 5 minutes, cam_7 dawn / rain (no configs).
 * A per-camera matching tolerance (75 px is set for cam_5's scale; on cam_7 it is too loose, so
   re-tracing drifts), and video stabilisation (cam_7 sways by ≈ 16 px).
 * `aicity21_cam_4` config (cam_4 identified as signalised, not configured).
@@ -195,7 +196,7 @@ minutes): occlusion by trees and id switches.
 
 Last full run, locally (Windows 11, Python 3.12.10, system SUMO 1.27.1 plus `eclipse-sumo` /
 `libsumo` 1.28.0 wheels in `.venv`, ultralytics 8.4.174, torch 2.14.1 CPU, trained models present,
-AIC21 files present): **267 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
+AIC21 files present): **270 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
 Frontend: lint/build OK, 5 Playwright tests passed (last run in the emergency milestone, cloud).
 
 | Location | Content |
@@ -220,7 +221,8 @@ Markers (auto-skip when the dependency is missing): `sumo`, `rl`, `vision`.
 * Latest commits:
 
 ```text
-(code)  RL: multi-agent shared policy on the grid (milestone 5)
+(code)  Vision: --start-frame; cam_5 frames 6900-9900 evaluated (no ground truth)
+47edf13 feat(rl): complete multi-agent grid controller evaluation (milestone 5)
 71aaa80 Prediction: LSTM / GRU forecasters (milestone 5)
 61060c4 Vision: suppress nested duplicate boxes after tracking
 9a4a385 Vision: cam_5 dawn / rain evaluation; dawn start time from its overlay
@@ -239,6 +241,10 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 
 ## M. Files created / modified recently
 
+* `--start-frame`: `src/vision/video_processor.py` (`VideoReader.frames(start)`,
+  `ShadowSignal.reset(start_time)`, `VideoTrafficSource(start_frame=)`), `scripts/process_video.py`,
+  `tests/integration/test_vision_video.py`, `docs/vision.md` §5 / §6.7, `PROJECT_SPEC.md`, `README.md`,
+  this file.
 * Local session (b576bb1 → docs): `src/vision/aicity.py` (`assign_movement`, `_project`,
   `retrace_movements`), `src/vision/lane_mapper.py` (re-emitted ids), `src/config.py`
   (`vision_overrides`), `scripts/process_video.py` (`--model`, `--frame-stride`),
@@ -440,7 +446,11 @@ Measured: cam_5 sample (real video) 4.7–9.7 processed frames/s for `yolo11n` +
 * Nested-box suppression (§6.6), on identical detections: cam_5 sample unchanged (82 / error 24),
   unassigned 23 → 21; east arrivals ÷ east-leg counts: dawn 3.5× → 3.1×, rain 2.8× → 2.2×; cam_7
   approach arrivals unchanged. The 3 counts that disappeared were duplicates of counted vehicles.
-* Nothing measured on the rest of cam_5 full. **Do not invent metrics.**
+* cam_5 full frames 6900–9900 (5 min, no ground truth, plausibility only; nested-box suppression
+  on): 300 counted, 25 % unassigned (sample 20 % with suppression), 60 counted / min (45–80 per
+  minute; the labelled minute's 83 is at the top), same movement pattern; east-zone arrivals 2.5×
+  the east-leg counts; far north queue undercounted (2–3 of ≈ 6–10 vehicles boxed); 9.0 fps.
+* Nothing measured on cam_5 full frames 9900–18 000. **Do not invent metrics.**
 
 ## Emergency vehicle priority (milestone 6, complete in simulation; do not redo)
 
@@ -528,7 +538,7 @@ python scripts/generate_history.py --network grid --weeks 5 --workers 4
 python -m src.prediction.train --network grid
 
 # 4. tests
-python -m pytest -q                                   # last local run: 267 passed (AIC21 files present)
+python -m pytest -q                                   # last local run: 270 passed (AIC21 files present)
 python -m pytest -q -m "not sumo"                     # quick run without SUMO
 python -m pytest -q tests/unit/test_vision.py tests/integration/test_aicity21_data.py -rs
 
@@ -582,9 +592,9 @@ forecasting models were trained on SUMO data, so the predictive controller is re
 1. (Done) cam_7: geometry checked on the real frame, re-trace tried and rejected, first 5 minutes
    evaluated for plausibility (`docs/vision.md` §6.4).
 2. (Done) cam_5 dawn and rain: evaluated for plausibility (`docs/vision.md` §6.5).
-3. Next: the rest of cam_5 full. First add a small, tested `--start-frame` option to
-   `process_video.py`, so the scored frames 0–599 and the tracing window 900–6900 are skipped; then
-   run e.g. frames 6900–9900 with `--annotate` and report as in §6.5. No accuracy numbers.
+3. (Done) cam_5 full frames 6900–9900 with the new `--start-frame` option (`docs/vision.md` §6.7).
+   Optional: frames 9900–18 000 the same way
+   (`--start-frame 9900 --annotate`, about 25–50 min on CPU). No accuracy numbers.
 4. Optional, separate and tested: a per-camera matching tolerance (cam_5 must keep 82 counted /
    error 24; then retry the cam_7 re-trace), one line per lane for wide movements (cam_5 m11), a
    cam_4 config; the remaining cam_5 east-zone inflation (2.2–3.1× after nested-box suppression:
@@ -605,6 +615,7 @@ forecasting models were trained on SUMO data, so the predictive controller is re
   frames 2400–7200 and rejected (drift); the first 5 minutes are documented in §6.4.
 * The multi-agent RL (`marl`, `ppo_grid_v1`) and its evaluation (`docs/rl.md` §7, `docs/experiments.md` §5.6).
 * The LSTM / GRU forecasters and their evaluation (`docs/ai.md` §10, `docs/experiments.md` §5.5).
+* `--start-frame` and the cam_5 frames 6900–9900 run (§6.7).
 * The cam_5 dawn / rain runs (§6.5) and nested-box suppression (§6.6); class-agnostic NMS alone
   would not help (most nested pairs are the same class).
 * The cam_5 / cam_7 configs (adjust coordinates only if the real frame shows a mismatch).
@@ -629,11 +640,12 @@ repository's configured author, without a Claude co-author line.
    feature/ai-traffic-prediction, in sync with origin.
 2. Verify the environment (.venv, requirements, sumo --version, trained models present or
    regenerate them as in section P) and the AIC21 files under datasets/external/aicity2021/.
-3. Run python -m pytest -q and report the exact result (last: 267 passed).
+3. Run python -m pytest -q and report the exact result (last: 270 passed).
 4. Re-run the cam_5 sample once (process_video.py --camera aicity21_cam_5_sample, then
    evaluate_counting.py) and confirm it still gives 82 counted, error 24, before changing anything.
-5. Do section Q: the rest of cam_5 full (add --start-frame first, with a test), with annotated
-   output (cam_7, cam_5 dawn and rain are done, §6.4-6.5). Report speed, counts per movement and per
+5. Ask the user whether to close milestone 4 with its documented limitations or to do the
+   remaining optional items of section Q (cam_5 full frames 9900-18000 with --start-frame, and the
+   per-camera tolerance etc.); cam_7, cam_5 dawn / rain and cam_5 frames 6900-9900 are done (§6.4-6.7). Report speed, counts per movement and per
    approach, and failure cases; no accuracy numbers without ground truth.
 6. Show me the results before modifying code; fix only real issues, one at a time, each with a
    test, and re-check the cam_5 sample score after each change.

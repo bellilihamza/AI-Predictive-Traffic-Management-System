@@ -8,7 +8,7 @@ import pytest
 from src.config import VisionConfig, load_config
 from src.control.adaptive import AdaptiveController
 from src.control.safety import validate_sequence
-from src.errors import VideoReadError, VisionModelUnavailableError
+from src.errors import ConfigurationError, VideoReadError, VisionModelUnavailableError
 from src.traffic.aggregation import MinuteAggregator
 from src.traffic.state import Direction, SignalPhase
 from src.vision.camera import parse_camera
@@ -105,6 +105,49 @@ def test_frame_stride(tmp_path):
     states = list(source.states())
     assert source.stats.frames_processed == 24 and len(states) == 11
     assert sum(s.intersection()[Direction.NORTH].arrivals for s in states) == 1
+
+
+def test_start_frame(tmp_path):
+    """Start at frame 300 (30 s): times stay those of the video, the shadow signal starts there too."""
+    video = tmp_path / "synthetic.avi"
+    write_video(video)
+    camera = parse_camera({**CAMERA, "video": str(video)}, "synthetic")
+    shadow = adaptive_shadow()
+    source = VideoTrafficSource(camera, VisionConfig(), BlobTracker(), shadow, start_frame=300)
+    states = list(source.states())
+
+    assert source.start_seconds == 30 and source.stats.frames_processed == 600 and len(states) == 59
+    assert states[0].sim_time == 31 and states[0].timestamp == "2020-04-01T08:00:31"
+    assert states[0].metadata["frame"] == 310
+    north = [s.intersection()[Direction.NORTH] for s in states]
+    assert sum(n.arrivals for n in north) == 1 and sum(n.throughput for n in north) == 1   # the waiting car
+    assert north[0].queue_length == 1
+    # the shadow's first green starts at 30 s, not at 0 (else max green would end it at 60 s)
+    assert not [a for a in shadow.actions if a["action"] == "max_green" and a["t"] < 30 + CFG.signal.max_green]
+    assert all(a["t"] >= 30 + CFG.signal.min_green for a in shadow.actions)
+    validate_sequence([SignalPhase.NS_GREEN] + [SignalPhase(a["phase"]) for a in shadow.actions])
+
+
+def test_start_frame_with_stride(tmp_path):
+    """The stride counts from the start frame."""
+    video = tmp_path / "synthetic.avi"
+    write_video(video, seconds=40)
+    camera = parse_camera({**CAMERA, "video": str(video)}, "synthetic")
+    seen = []
+    source = VideoTrafficSource(camera, VisionConfig(frame_stride=5), BlobTracker(), adaptive_shadow(),
+                                on_frame=lambda i, t, frame, tracks: seen.append(i), start_frame=303)
+    list(source.states())
+    assert seen[:3] == [303, 308, 313] and seen[-1] == 398 and source.stats.frames_processed == 20
+
+
+def test_start_frame_out_of_range(tmp_path):
+    video = tmp_path / "synthetic.avi"
+    write_video(video, seconds=2)
+    camera = parse_camera({**CAMERA, "video": str(video)}, "synthetic")
+    with pytest.raises(VideoReadError, match="cannot start at frame 20"):
+        list(VideoTrafficSource(camera, VisionConfig(), BlobTracker(), adaptive_shadow(), start_frame=20).states())
+    with pytest.raises(ConfigurationError):
+        VideoTrafficSource(camera, VisionConfig(), BlobTracker(), adaptive_shadow(), start_frame=-1)
 
 
 def test_unreadable_videos_raise(tmp_path):

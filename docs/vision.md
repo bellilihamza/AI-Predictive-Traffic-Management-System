@@ -97,6 +97,8 @@ python scripts/process_video.py --camera aicity_cam_1 --controller adaptive --an
 python scripts/evaluate_counting.py experiments/vision/CAM-aicity_cam_1-<timestamp>
 # another detector or frame stride than configs/default.yaml, for comparisons
 python scripts/process_video.py --camera aicity_cam_1 --model yolo11s.pt --frame-stride 2
+# part of a video: 5 minutes from frame 6900 (frame numbers and times stay those of the whole video)
+python scripts/process_video.py --camera aicity21_cam_5 --start-frame 6900 --max-seconds 300 --annotate
 # re-trace the movement lines from tracked vehicles (never on frames that are scored)
 python scripts/trace_movement_lines.py --camera aicity21_cam_5 --frames 900:6900
 ```
@@ -106,7 +108,10 @@ Outputs go to `experiments/vision/<run>/` (git-ignored, derived from licensed vi
 `annotated.mp4`. `--store` writes the run and its minute rows to `datasets/traffic_camera.db`
 (source `CAMERA`, not synthetic), separate from the SUMO histories.
 
-Speed: on the real 1280×960 AI City video, `yolo11n` + ByteTrack runs at 4.7–9.7 processed frames
+`--start-frame N` decodes and drops the first N frames (about 440 frames/s; seeking is not used,
+because it can land on the wrong frame in compressed video), and the shadow signal starts there.
+
+Speed: on the real 1280×960 AI City video, `yolo11n` + ByteTrack runs at 4.4–11.0 processed frames
 per second on an Intel i5-1135G7 laptop CPU (4 cores), depending on machine load; that is below the
 video's 10 fps. `yolo11s` runs at 3.2. On a synthetic clip made from the ultralytics sample photo
 (810×1080) `yolo11n` ran at ≈ 16–17. `frame_stride: 2` barely saves time on the real video and
@@ -361,9 +366,9 @@ caused id switches (section 6.2).
   checked. That was only a check of individual frames, not a complete review.
 
 **Not done yet**:
-* the rest of cam_5 full (needs a start-frame option, to skip the scored minute and the tracing
-  window), the rest of cam_7, and cam_7 dawn / rain (no configs). With no ground truth they can
-  only be judged by eye, by rate and by speed;
+* the rest of cam_5 full: 5 more minutes done since (section 6.7); frames 9900–18 000 not yet;
+* the rest of cam_7, and cam_7 dawn / rain (no configs). With no ground truth they can only be
+  judged by eye, by rate and by speed;
 * a per-camera matching tolerance, which re-tracing cam_7's lines would need;
 * the SUMO-trained forecaster on camera minute rows, as an illustration of the domain shift.
 
@@ -411,6 +416,68 @@ after the tracker):
   filter. The committed cam_5 lines were traced before it existed, so re-running that trace may
   give slightly different lines.
 
+### 6.7 cam_5, later in the same daytime video (no ground truth)
+
+Frames 6900–9900 of `cam_5.mp4` (5 minutes, 14:41:29–14:46:29 by the video's on-screen clock,
+which matches the computed timestamps), processed with `--start-frame 6900 --max-seconds 300`.
+This part of the video was never used: the scored sample is frames 0–599 and the movement lines
+were traced on frames 900–6900. Same configuration as the sample run: `yolo11n`, ByteTrack,
+nested-box suppression on (section 6.6), and no change to zones or lines. There is no ground truth,
+so this is a check of pattern and plausibility, not of accuracy.
+
+| Clip | fps | Tracks | Counted | Unassigned | Unassigned share | Counted / min | Cars / trucks | Shadow phase changes |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Day sample (1 min, labelled), with suppression | 11.0 | 186 | 82 | 21 | 20 % | 83 | 80 / 2 | 3 |
+| **Day, frames 6900–9900 (5 min)** | 9.0 | 725 | 300 | 98 | 25 % | 60 | 293 / 7 | 21 |
+| Dawn (5 min), with suppression (§6.6 replay) | – | 401 | 142 | – | 28 % | 28 | – | – |
+| Rain (5 min), with suppression (§6.6 replay) | – | 530 | 204 | – | 32 % | 41 | – | – |
+
+Counted per minute: 55, 51, 66, 45, 80 (plus 3 trajectories closed when the clip ends). The
+labelled minute's 83 is at the top of that range, which fits a signal cycle and the minute-to-minute
+variation, not a lower detection rate later in the video.
+
+Share of counted vehicles per movement (%):
+
+| Clip | m1 | m2 | m3 | m4 | m5 | m6 | m7 | m8 | m9 | m10 | m11 | m12 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Day sample | 0 | 5 | 15 | 17 | 23 | 0 | 2 | 0 | 0 | 0 | 37 | 1 |
+| Day, frames 6900–9900 | 3 | 5 | 6 | 20 | 25 | 5 | 2 | 3 | 2 | 0 | 22 | 6 |
+
+The structure is the same as in the sample, at dawn and in rain: the two main-road through
+movements (m5, m11) and the m4 turn carry two thirds of the traffic. Over 5 minutes the movements
+the sample minute did not have (m1, m6, m8, m9) appear. m10 is still never counted.
+
+Per leg, counted on its movements / zone arrivals / zone throughput:
+
+| Clip | north | south | east | west |
+|---|---|---|---|---|
+| Day sample | 33 / 16 / 13 | 31 / 42 / 35 | 2 / 6 / 1 | 16 / 14 / 4 |
+| Day, frames 6900–9900 | 151 / 131 / 82 | 85 / 125 / 84 | 22 / **54** / 23 | 42 / 58 / 21 |
+
+**The east-zone arrivals are still inflated**: 2.5× the vehicles counted on the east leg's
+movements, against 0.9–1.5× on the other legs (sample 3.0×, dawn 3.1×, rain 2.2× with suppression).
+The same cause is visible in the annotated frames.
+
+**Failure cases** (annotated frames at 40, 130, 220 and 290 s):
+* **east stop line, next to the signal pole**: three queued vehicles had only two boxes; the
+  middle one, partly hidden by the pole and the vehicles around it, was not detected. The pole is
+  the known source of the east-zone inflation and id switches (sections 6.2, 6.5);
+* **far north queue**: when traffic queues on the top leg, only 2–3 of about 6–10 visible vehicles
+  in and behind the north zone have a box. Two large trucks far up the top leg had no box. This is
+  the late detection of small, distant vehicles already seen in the sample (section 6.3), and it
+  means the camera's north queue length is undercounted;
+* no false boxes were seen on the parked cars of the dealership lot at the top of the image, in the
+  frames checked. That was only a check of individual frames, not a complete review.
+
+**What this shows.**
+* On daytime frames the pipeline was not tuned on, the movement counts keep the pattern of the
+  labelled minute, and the share of unassigned tracks rises only from 20 % to 25 %.
+* The failure cases are the same as on the scored and tracing frames (east pole, far north queue),
+  with no new kind seen.
+* Processing ran at 9.0 frames/s, close to the video's 10 fps (speed varies with machine load).
+* Without ground truth this does not show that the counts are right.
+* Frames 9900–18 000 (13.5 minutes) are not processed.
+
 ## 7. Tests
 
 * `tests/unit/test_vision.py`:
@@ -433,7 +500,9 @@ after the tracker):
   the full pipeline runs on the sample clip and is scored.
 * `tests/integration/test_vision_video.py` (`vision` marker, skipped without the extras): a synthetic
   video through the whole source (states, shadow signal with a legal phase sequence, minute
-  aggregation), frame stride, unreadable videos and missing weights raise, real YOLO detects the bus in
+  aggregation), frame stride, a start frame (times stay the video's, the stride counts from it, the
+  shadow signal starts there; out-of-range or negative start frames refused), unreadable videos and
+  missing weights raise, real YOLO detects the bus in
   the ultralytics sample photo, and ByteTrack keeps one id for it across a moving clip.
 
 ## 8. Limitations

@@ -18,7 +18,7 @@ from typing import Any, Callable, Iterator
 from src.config import SignalConfig, VisionConfig
 from src.control.base import TrafficController
 from src.control.safety import SafetyLayer, SignalUpdate
-from src.errors import VideoReadError, VisionModelUnavailableError
+from src.errors import ConfigurationError, VideoReadError, VisionModelUnavailableError
 from src.traffic.state import Direction, IntersectionState, TrafficState
 from src.vision.aicity import MovementCounter
 from src.vision.camera import CameraConfig
@@ -55,8 +55,12 @@ class VideoReader:
         self.height = int(self._cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         self.decoded = 0
 
-    def frames(self) -> Iterator[tuple[int, float, Any]]:
+    def frames(self, start: int = 0) -> Iterator[tuple[int, float, Any]]:
+        """(index, seconds, image) from frame ``start`` on. Earlier frames are decoded and dropped rather
+        than skipped by seeking, which can land on the wrong frame in compressed video."""
         try:
+            while self.decoded < start and self._cap.grab():
+                self.decoded += 1
             while True:
                 ok, frame = self._cap.read()
                 if not ok:
@@ -67,6 +71,8 @@ class VideoReader:
             self._cap.release()
         if self.decoded == 0:
             raise VideoReadError(f"No decodable frames in {self.path} (corrupted file?)")
+        if self.decoded <= start:
+            raise VideoReadError(f"{self.path} has {self.decoded} frames; cannot start at frame {start}")
         if self.reported_frames and self.decoded < 0.95 * self.reported_frames:
             logger.warning("Video ended early", extra={"video": str(self.path), "decoded": self.decoded,
                                                        "reported": self.reported_frames})
@@ -78,10 +84,15 @@ class ShadowSignal:
     def __init__(self, controller: TrafficController, controller_name: str, signal: SignalConfig) -> None:
         self.controller = controller
         self.name = controller_name
-        self.safety = SafetyLayer(signal, start_time=0.0)
-        self._last_green = {d: 0.0 for d in Direction}
+        self.signal = signal
+        self.reset()
+
+    def reset(self, start_time: float = 0.0) -> None:
+        """Start afresh at video time ``start_time`` (where the processed part of the video begins)."""
+        self.safety = SafetyLayer(self.signal, start_time=start_time)
+        self._last_green = {d: start_time for d in Direction}
         self.actions: list[dict[str, Any]] = []
-        controller.reset()
+        self.controller.reset()
 
     @property
     def phase(self):
@@ -116,7 +127,12 @@ class VideoTrafficSource:
 
     def __init__(self, camera: CameraConfig, vision: VisionConfig, tracker: Tracker, shadow: ShadowSignal,
                  counter: MovementCounter | None = None,
-                 on_frame: Callable[[int, float, Any, list[Track]], None] | None = None) -> None:
+                 on_frame: Callable[[int, float, Any, list[Track]], None] | None = None,
+                 start_frame: int = 0) -> None:
+        if start_frame < 0:
+            raise ConfigurationError(f"start_frame must be >= 0, got {start_frame}")
+        self.start_frame = start_frame
+        self.start_seconds = 0.0
         self.camera = camera
         self.cfg = vision
         self.tracker = tracker
@@ -132,13 +148,17 @@ class VideoTrafficSource:
         reader = VideoReader(self.camera.video, self.camera.fps)
         self.stats.fps_video = reader.fps
         self.tracker.reset()
+        # Frame numbers and times stay those of the whole video; the shadow signal starts with the processed part.
+        start = self.start_frame
+        self.start_seconds = start / reader.fps
+        self.shadow.reset(self.start_seconds)
         stride = max(1, self.cfg.frame_stride)
-        next_emit, frame_index = 1.0, 0
+        next_emit, frame_index = self.start_seconds + 1.0, start
         wall = time.perf_counter()
         try:
-            for frame_index, t, frame in reader.frames():
+            for frame_index, t, frame in reader.frames(start):
                 self.stats.frames_decoded = frame_index + 1
-                if frame_index % stride:
+                if (frame_index - start) % stride:
                     continue
                 tracks = self.tracker.update(frame)
                 self.stats.frames_processed += 1
