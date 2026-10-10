@@ -101,7 +101,8 @@ video, and no result here comes from a real signal.
 **Next step: held-out counting validation** (`docs/vision.md` §6.8), research only.
 * Done: 10 one-minute windows frozen; blind labelling tool `scripts/label_counts.py`; window scorer
   (`evaluate_counting.py --windows`); `events.csv` with both time stamps; `--device` for Colab.
-* To do: label W01–W10 (W03 and W07 twice), check agreement, freeze the labels, then **one** run
+* Scope reduced before any label existed: **W01–W05 only** (`configs/heldout/aicity21_cam_5_windows_W01-W05.yaml`); W06–W10 stay reserved.
+* To do: label W01–W05 by hand (W03 twice if a second person is available), check agreement, freeze the labels, then **one** run
   over frames 9901–17 999 and score it both ways (`last_seen`; `roi_exit` without motorcycles).
 * No held-out results exist yet.
 
@@ -784,8 +785,8 @@ forecasting models were trained on SUMO data, so the predictive controller is re
 * The LSTM / GRU forecasters and their evaluation (`docs/ai.md` §10, `docs/experiments.md` §5.5).
 * `--start-frame` and the cam_5 frames 6900–9900 run (§6.7).
 * The `4fbc6ce` changes: grid forecaster unpinned (newest grid model), Experiments page default run.
-* `configs/heldout/aicity21_cam_5_windows.yaml`: frozen. Never edit or re-draw the windows; a new test
-  needs a new file and unused frames.
+* `configs/heldout/aicity21_cam_5_windows.yaml` and `configs/heldout/aicity21_cam_5_windows_W01-W05.yaml`: frozen. Never edit or re-draw the
+  windows; a new test needs a new file and unused frames.
 * The cam_5 dawn / rain runs (§6.5) and nested-box suppression (§6.6); class-agnostic NMS alone
   would not help (most nested pairs are the same class).
 * The cam_5 / cam_7 configs (adjust coordinates only if the real frame shows a mismatch).

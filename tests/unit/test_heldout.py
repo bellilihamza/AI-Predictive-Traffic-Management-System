@@ -47,6 +47,14 @@ def test_frozen_cam5_windows():
     assert all(w.start > 9900 + 599 and w.end - w.start == 600 for w in ws.windows)   # guard after inspected frames
 
 
+def test_reduced_scope_is_the_first_five_frozen_windows():
+    """The 5-window scope (decided before any label existed) must stay identical to W01-W05."""
+    full = load_windows(WINDOWS_FILE)
+    five = load_windows(WINDOWS_FILE.with_name("aicity21_cam_5_windows_W01-W05.yaml"))
+    assert five.windows == full.windows[:5] and [w.id for w in five.windows] == ["W01", "W02", "W03", "W04", "W05"]
+    assert (five.frames, five.fps, five.meta["parent"]) == (full.frames, full.fps, WINDOWS_FILE.name)
+
+
 @pytest.mark.parametrize("windows,frames", [
     ("[{id: A, start: 0, end: 10}, {id: B, start: 5, end: 20}]", 100),    # overlap
     ("[{id: A, start: 90, end: 110}]", 100),                               # beyond the video

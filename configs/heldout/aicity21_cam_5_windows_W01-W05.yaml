@@ -1,0 +1,23 @@
+# Reduced scope of the held-out test (docs/vision.md §6.8): label and score W01-W05 only.
+#
+# Decided 2026-10-10, BEFORE any label existed (labels folder empty, labeller showing 0 labels) and
+# without looking at any of these frames or any prediction for them: the first five windows of
+# aicity21_cam_5_windows.yaml by window order, to halve the manual labelling. Same frames as there
+# (a test checks it). W06-W10 stay reserved and unlabelled; if labelled later, they are reported as
+# a separate extension, never merged in after seeing these results.
+# Consequence: about half the vehicles, so wider uncertainty intervals; W03 is the window labelled
+# twice (annotator agreement) if a second annotator is available.
+video: Dataset_A/cam_5.mp4
+frames: 18000
+fps: 10
+seed: 20261010
+method: "first five windows (by order) of aicity21_cam_5_windows.yaml"
+guard_after_frame: 9900
+frozen: "2026-10-10"
+parent: aicity21_cam_5_windows.yaml
+windows:
+  - {id: W01, start: 10500, end: 11100}
+  - {id: W02, start: 11700, end: 12300}
+  - {id: W03, start: 12300, end: 12900}   # double-annotated (agreement), if a second annotator is available
+  - {id: W04, start: 12900, end: 13500}
+  - {id: W05, start: 13500, end: 14100}

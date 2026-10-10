@@ -102,8 +102,8 @@ python scripts/process_video.py --camera aicity21_cam_5 --start-frame 6900 --max
 # on a GPU (e.g. Colab) instead of vision.device
 python scripts/process_video.py --camera aicity21_cam_5 --device cuda
 # held-out validation (section 6.8): label windows blind, then score them window by window
-python scripts/label_counts.py serve --camera aicity21_cam_5 --windows configs/heldout/aicity21_cam_5_windows.yaml --annotator A --out <outside-repo>/cam_5_heldout_A.csv
-python scripts/evaluate_counting.py <run> --windows configs/heldout/aicity21_cam_5_windows.yaml --labels <labels.csv> --event roi_exit --exclude-motorcycles
+python scripts/label_counts.py serve --camera aicity21_cam_5 --windows configs/heldout/aicity21_cam_5_windows_W01-W05.yaml --annotator A --out <outside-repo>/cam_5_heldout_A.csv
+python scripts/evaluate_counting.py <run> --windows configs/heldout/aicity21_cam_5_windows_W01-W05.yaml --labels <labels.csv> --event roi_exit --exclude-motorcycles
 # re-trace the movement lines from tracked vehicles (never on frames that are scored)
 python scripts/trace_movement_lines.py --camera aicity21_cam_5 --frames 900:6900
 ```
@@ -550,7 +550,18 @@ So there is no evidence yet that either stamp is better, and the test reports bo
 error ≤ 10 %, movement error ≤ 15 %, unassigned rate ≤ 10 %. A pass would mean "adequate for
 research on this camera", not production readiness.
 
-**Status:** windows, tool and scorer are ready; **labels for W01–W10 do not exist yet**, so there
+**Scope reduced to 5 windows (decided 2026-10-10, before any label existed):** to halve the manual
+labelling, only **W01–W05** are labelled and scored (`configs/heldout/aicity21_cam_5_windows_W01-W05.yaml`, the first five windows by order; a
+test checks they equal the frozen ones). That is roughly half the vehicles, so the bootstrap intervals
+will be wider. W03 is the window labelled twice if a second annotator is available. W06–W10 stay
+reserved and unlabelled; if labelled later, they are a separate extension, never merged in after
+seeing these results.
+
+Labels are made by people. AI-made labels would turn the test into one model checked against
+another, with errors partly shared with the pipeline (small far vehicles, occlusions), so they are
+not used as ground truth.
+
+**Status:** windows, tool and scorer are ready; **labels for W01–W05 do not exist yet**, so there
 are no held-out results.
 
 ## 7. Tests
