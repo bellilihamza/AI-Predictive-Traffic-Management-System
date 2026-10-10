@@ -94,7 +94,8 @@ handle rare traffic surges poorly. See [`docs/rl.md`](docs/rl.md).
 The **dashboard** (FastAPI backend + Next.js) runs a live simulation you can start, speed up and
 hand to another controller, and shows the intersection, signal phase, per-approach traffic,
 forecasts, congestion alerts and a plain-language explanation of every signal change, plus stored
-history (forecast vs actual) and experiment results. See [`docs/api.md`](docs/api.md).
+history (forecast vs actual) and experiment results. Actions are accepted from the server's own machine
+only, unless an API token is set (`TRAFFIC_API_TOKEN`); see [`docs/api.md`](docs/api.md), "Access control".
 
 The **2×2 grid** (four signalised junctions, 300 m links) runs every non-RL controller with one
 instance per junction, adds `fixed_coordinated` (common cycle + green-wave offsets) and a forecaster

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { api, HistoryPoint, RunStatus, Snapshot, WS_URL } from "./api";
+import { api, HistoryPoint, liveFeedUrl, RunStatus, Snapshot } from "./api";
 
 const MAX_POINTS = 900;
 
@@ -44,7 +44,7 @@ export function useLiveFeed() {
     api.recent(MAX_POINTS).then((points) => setSeries(points)).catch(() => undefined);
 
     const connect = () => {
-      ws = new WebSocket(WS_URL);
+      ws = new WebSocket(liveFeedUrl());
       ws.onopen = () => {
         retry = 0;
         setConnected(true);

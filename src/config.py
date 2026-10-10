@@ -308,6 +308,8 @@ class DashboardConfig:
     max_messages_per_second: float = 10.0   # WebSocket snapshot rate limit
     history_seconds: int = 900              # recent snapshots kept for charts
     cors_origins: tuple[str, ...] = ("http://localhost:3000", "http://127.0.0.1:3000")
+    api_token_env: str = "TRAFFIC_API_TOKEN"   # env var holding the API token (never put the token in a file here)
+    protect_reads: bool = False             # also require the token (or a local client) to read data
 
 
 @dataclass(frozen=True)

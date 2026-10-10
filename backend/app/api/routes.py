@@ -7,13 +7,16 @@ import importlib.util
 import json
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect, status
 
 from backend.app.schemas import EmergencyRegisterRequest, Message, RunRequest, RunStatus, SpeedRequest
+from backend.app.security import require_read, require_write
 from src.errors import ConfigurationError
 from src.simulation.scenario_runner import CONTROLLERS
 
-router = APIRouter(prefix="/api")
+# Reads are open unless dashboard.protect_reads; actions need a token or a local client (backend/app/security.py).
+router = APIRouter(prefix="/api", dependencies=[Depends(require_read)])
+WRITE = [Depends(require_write)]
 ws_router = APIRouter()
 
 
@@ -170,7 +173,7 @@ def _status(request: Request) -> dict[str, Any]:
     return {k: v for k, v in _live(request).status.items() if k in allowed}
 
 
-@router.post("/simulations/run", response_model=RunStatus)
+@router.post("/simulations/run", response_model=RunStatus, dependencies=WRITE)
 def run_simulation(body: RunRequest, request: Request) -> dict[str, Any]:
     try:
         _data(request).network_cfg(body.network)
@@ -187,20 +190,20 @@ def run_simulation(body: RunRequest, request: Request) -> dict[str, Any]:
     return _status(request)
 
 
-@router.post("/simulations/stop", response_model=RunStatus)
+@router.post("/simulations/stop", response_model=RunStatus, dependencies=WRITE)
 def stop_simulation(request: Request) -> dict[str, Any]:
     live = _live(request)
     live.stop()
     return _status(request)
 
 
-@router.post("/simulations/speed", response_model=Message)
+@router.post("/simulations/speed", response_model=Message, dependencies=WRITE)
 def set_speed(body: SpeedRequest, request: Request) -> Message:
     _live(request).set_speed(body.speed)
     return Message(detail=f"speed set to {body.speed:g}x")
 
 
-@router.post("/controllers/{controller}/activate", response_model=Message)
+@router.post("/controllers/{controller}/activate", response_model=Message, dependencies=WRITE)
 def activate_controller(controller: str, request: Request) -> Message:
     names = {c["name"]: c for c in controller_availability(request, _live(request).status.get("network") or "single")}
     if controller not in names:
@@ -249,7 +252,7 @@ def emergency_corridors(request: Request) -> dict[str, Any]:
     return {"corridors": [c.to_dict() for c in _emergency(request).corridors.values()]}
 
 
-@router.post("/emergency/register", response_model=Message)
+@router.post("/emergency/register", response_model=Message, dependencies=WRITE)
 def emergency_register(body: EmergencyRegisterRequest, request: Request) -> Message:
     """Dispatch an emergency vehicle into the running simulation. It is then detected, planned and
     prioritised like any other; no endpoint sets a signal directly."""
@@ -294,6 +297,9 @@ async def live_feed(websocket: WebSocket) -> None:
     simulation is publishing is noticed immediately (no leaked subscribers), and
     it ends when the service closes its subscribers on shutdown.
     """
+    if not websocket.app.state.auth.websocket_allowed(websocket):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
     await websocket.accept()
     live = websocket.app.state.live
     queue = live.subscribe()

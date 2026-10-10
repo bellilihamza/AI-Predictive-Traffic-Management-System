@@ -70,6 +70,7 @@ video, and no result here comes from a real signal.
   as on the single intersection).
 
 **Key commits.**
+* `d931b49` CI (GitHub Actions), pinned versions, tests independent of trained models;
 * `d63b16a` held-out validation set-up (frozen windows, blind labeller, window scorer);
 * `78d9131` final audit corrections to the docs;
 * `4fbc6ce` close milestone 4, grid forecaster unpinned, Experiments default, final handoff;
@@ -113,6 +114,8 @@ video, and no result here comes from a real signal.
   * re-identification.
 * RL: MARL with several seeds, a neighbour reward or communication.
 * Repository: commit signing; a `main` branch / PR.
+* API: user accounts / roles, rate limiting and HTTPS are not in place (a single shared token only;
+  `docs/api.md`, "Access control").
 
 ---
 
@@ -224,6 +227,7 @@ each scored against the 96-vehicle ground truth, then documented the results:
 | `4fbc6ce` | Milestone 4 closed as complete with limitations; `configs/networks/grid.yaml` no longer pins `random_forest_grid_v1` (no weights in git), so grid `predictive` works with the newest grid model; the Experiments page opens on the newest run that compares controllers; e2e checks `marl` is unavailable on the single intersection; final status section. Frontend lint / build OK, 5 of 5 Playwright passed. |
 | `78d9131` | Audit corrections to the handoff, spec, README and vision docs (hashes for placeholders, Playwright account, measured vision speed 4.4–12.2 frames/s, simplified-measure caveat). |
 | `d63b16a` | Held-out validation set-up for cam_5 (`docs/vision.md` §6.8): 10 frozen one-minute windows, `events.csv` with both time stamps, `evaluate_counting.py --windows`, blind labeller `scripts/label_counts.py`, `--device`. No held-out labels or results yet. |
+| `d931b49` | CI: `.github/workflows/ci.yml` (Python tests with the pip SUMO, dashboard lint / build / production audit), `requirements-lock.txt`, `tests/conftest.py::save_tiny_forecaster` (two tests needed the git-ignored trained models). Clean clone: 260 passed, 27 skipped. |
 
 ## G. Exact point where work stopped
 
@@ -303,7 +307,7 @@ minutes): occlusion by trees and id switches.
 
 Last full run, locally (Windows 11, Python 3.12.10, system SUMO 1.27.1 plus `eclipse-sumo` /
 `libsumo` 1.28.0 wheels in `.venv`, ultralytics 8.4.174, torch 2.14.1 CPU, trained models present,
-AIC21 files present): **287 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
+AIC21 files present): **291 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
 Frontend (local, 2026-10-10): `npm run lint` and `npm run build` exit 0; 5 of 5 Playwright tests
 passed (see "Final status"; Chromium via `CHROMIUM_PATH` where `npx playwright install` stalls).
 
@@ -312,7 +316,7 @@ passed (see "Final status"; Chromium via `CHROMIUM_PATH` where `npx playwright i
 | `tests/unit/` | config (incl. vision overrides), state, safety, controllers, Webster, coordination, demand, features, prediction, predictive, RL observation, repository, aggregation, alerts/explain, signal states, emergency manager, vision (geometry, cameras incl. AIC21 configs, `extends` and stop-line direction, zone mapping incl. re-emitted ids, AI City files, along-track assignment, line re-tracing, counting, accuracy). |
 | `tests/integration/` | TraCI adapter; synthetic video through the vision pipeline (`vision` marker); AIC21 data tests (skipped without the files). |
 | `tests/simulation/` | End-to-end SUMO runs, RL, emergency in SUMO (all controllers). |
-| `backend/tests/` | API incl. live runs and emergency endpoints. |
+| `backend/tests/` | API incl. live runs, emergency endpoints and access control. |
 | `frontend/e2e/` | Playwright smoke tests (dashboard, network, emergency). |
 
 Markers (auto-skip when the dependency is missing): `sumo`, `rl`, `vision`.
@@ -348,6 +352,7 @@ pull request):
 * Latest commits:
 
 ```text
+d931b49 CI: GitHub Actions tests and dashboard build; pinned versions; tests no longer need trained models
 d63b16a Vision: held-out validation set-up for cam_5 (frozen windows, blind labeller, window scorer)
 78d9131 docs: final audit corrections to the handoff, spec, README and vision docs
 4fbc6ce Close milestone 4 with limitations; grid forecaster unpinned; final handoff
@@ -371,7 +376,11 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 
 ## M. Files created / modified recently
 
-* CI and reproducibility (latest commit): `.github/workflows/ci.yml` (new), `requirements-lock.txt` (new),
+* API access control (latest commit): `backend/app/security.py` (new), `backend/app/main.py`, `backend/app/api/routes.py`,
+  `src/config.py` / `configs/default.yaml` (`dashboard.api_token_env`, `protect_reads`), `backend/tests/test_auth.py`
+  (new), `backend/tests/test_api.py` (local test client), `frontend/lib/api.ts`, `frontend/lib/useLiveFeed.ts`,
+  `frontend/components/ApiTokenControl.tsx` (new), `frontend/app/layout.tsx`, `docs/api.md`, `README.md`, this file.
+* CI and reproducibility (`d931b49`): `.github/workflows/ci.yml` (new), `requirements-lock.txt` (new),
   `tests/conftest.py` (`save_tiny_forecaster`), `tests/simulation/test_emergency_sumo.py` and
   `backend/tests/test_api.py` (predictive runs use it), `README.md`, `docs/setup.md`, this file.
 * Held-out validation set-up (`d63b16a`): `src/vision/heldout.py` (new), `src/vision/labelling.py` (new),
@@ -694,7 +703,7 @@ python scripts/generate_history.py --network grid --weeks 5 --workers 4
 python -m src.prediction.train --network grid
 
 # 4. tests
-python -m pytest -q                                   # last local run: 287 passed (AIC21 files present)
+python -m pytest -q                                   # last local run: 291 passed (AIC21 files present)
 python -m pytest -q -m "not sumo"                     # quick run without SUMO
 python -m pytest -q tests/unit/test_vision.py tests/integration/test_aicity21_data.py -rs
 
@@ -801,7 +810,7 @@ repository's configured author, without a Claude co-author line.
    feature/ai-traffic-prediction, in sync with origin.
 2. Verify the environment (.venv, requirements, sumo --version, trained models present or
    regenerate them as in section P) and the AIC21 files under datasets/external/aicity2021/.
-3. Run python -m pytest -q and report the exact result (last: 287 passed).
+3. Run python -m pytest -q and report the exact result (last: 291 passed).
 4. Re-run the cam_5 sample once (process_video.py --camera aicity21_cam_5_sample, then
    evaluate_counting.py) and confirm it still gives 82 counted, error 24, before changing anything.
 5. All milestones are complete (see "Final status"). Do optional work only when the user asks

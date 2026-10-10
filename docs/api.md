@@ -14,6 +14,33 @@ cd frontend; npm install; npm run dev         # dashboard: http://localhost:3000
 The forecaster (`python -m src.prediction.train`) and the RL extras are optional: controllers that need
 them are listed as unavailable, with the reason, until they are installed/trained.
 
+## Access control
+
+Actions change the simulation: start / stop a run (`POST /api/simulations/run`, `/stop`), change its
+speed (`/speed`), switch the controller (`/api/controllers/{name}/activate`), register an emergency
+vehicle (`/api/emergency/register`). Implemented in `backend/app/security.py`.
+
+* **No token set (default, local use):** actions are accepted only from the server's own machine
+  (loopback clients); anything else gets `403`. Reads stay open. The dashboard and the Playwright
+  tests on the same machine work unchanged.
+* **Token set:** put a random token of at least 16 characters in the environment variable named
+  by `dashboard.api_token_env` (default `TRAFFIC_API_TOKEN`) before starting the API. Every
+  action, from any client, then needs `Authorization: Bearer <token>`; otherwise `401`. The
+  dashboard has a 🔑 field in the header for it, kept for the browser tab only (sessionStorage).
+
+  ```powershell
+  $env:TRAFFIC_API_TOKEN = python -c "import secrets; print(secrets.token_urlsafe(24))"
+  uvicorn backend.app.main:app --port 8000
+  ```
+* **`dashboard.protect_reads: true`:** reads need the token too (or a local client without a token).
+  The live WebSocket then takes it as `?token=`, because browsers cannot set WebSocket headers.
+* `/api/health` is always open.
+* Refused requests are logged with path, client and status, never with the token.
+* A token over plain HTTP can be read on the network: serve the API behind HTTPS before exposing it
+  beyond this machine.
+
+Not in place: user accounts and roles, rate limiting, HTTPS (use a reverse proxy).
+
 ## Live simulation
 
 One simulation runs at a time in a background thread of the API process (`backend/app/services/live.py`),
@@ -123,6 +150,9 @@ Screenshots from the Playwright smoke test (`frontend/e2e/smoke.spec.ts`): `docs
 
 ## Tests
 
+* `backend/tests/test_auth.py`: access control: without a token, actions only from loopback; with a token,
+  every action needs it (wrong token, missing scheme, local clients too); reads open unless
+  `protect_reads`; WebSocket token; short tokens refused; the token never logged.
 * `backend/tests/test_api.py`: endpoints, validation, a live run over the API and the WebSocket,
   controller switch with a legal signal sequence, error reporting, network topology/options and a live
   grid run with legal sequences at every junction.

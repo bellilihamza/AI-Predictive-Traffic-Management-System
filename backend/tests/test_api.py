@@ -16,6 +16,8 @@ from src.database.repository import TrafficRepository
 from src.traffic.state import SignalPhase
 from tests.conftest import with_tiny_forecaster
 
+LOCAL = ("127.0.0.1", 50000)   # TestClient's default client host is "testclient"
+
 
 @pytest.fixture
 def db_url(tmp_path):
@@ -40,8 +42,8 @@ def db_url(tmp_path):
 @pytest.fixture
 def client(db_url, tmp_path):
     app = create_app(load_config(env={}), database_url=db_url,
-                     network_urls={"grid": f"sqlite:///{tmp_path / 'grid.db'}"})
-    with TestClient(app) as c:
+                     network_urls={"grid": f"sqlite:///{tmp_path / 'grid.db'}"}, env={})
+    with TestClient(app, client=LOCAL) as c:   # no API token: actions are accepted from this machine
         yield c
 
 
@@ -50,8 +52,8 @@ def forecast_client(db_url, tmp_path):
     """Like ``client``, with a small synthetic forecaster: the predictive controller needs one, and the
     trained models are git-ignored (a fresh clone or CI has none)."""
     app = create_app(with_tiny_forecaster(load_config(env={}), tmp_path), database_url=db_url,
-                     network_urls={"grid": f"sqlite:///{tmp_path / 'grid.db'}"})
-    with TestClient(app) as c:
+                     network_urls={"grid": f"sqlite:///{tmp_path / 'grid.db'}"}, env={})
+    with TestClient(app, client=LOCAL) as c:
         yield c
 
 

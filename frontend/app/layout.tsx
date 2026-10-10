@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ApiTokenControl } from "@/components/ApiTokenControl";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -30,6 +31,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <span className="ml-auto rounded-full bg-surface-2 px-2 py-0.5 text-xs text-ink-2">
               Synthetic / simulated data (SUMO)
             </span>
+            <ApiTokenControl />
           </div>
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-4">{children}</main>

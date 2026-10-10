@@ -3,6 +3,35 @@
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 export const WS_URL = API_URL.replace(/^http/, "ws") + "/ws/live";
 
+/* API token (backend/app/security.py). Needed only when the server sets TRAFFIC_API_TOKEN; kept for this
+   browser tab only (sessionStorage) and sent as a Bearer token. Browser storage can be unavailable. */
+const TOKEN_KEY = "trafficApiToken";
+export const TOKEN_EVENT = "traffic-api-token";
+
+export function getApiToken(): string {
+  try {
+    return typeof window === "undefined" ? "" : window.sessionStorage.getItem(TOKEN_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function setApiToken(token: string): void {
+  try {
+    if (token) window.sessionStorage.setItem(TOKEN_KEY, token);
+    else window.sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage blocked: the token is simply not kept */
+  }
+  window.dispatchEvent(new Event(TOKEN_EVENT));
+}
+
+/** Live feed URL, with the token as a query parameter (browsers cannot set WebSocket headers). */
+export function liveFeedUrl(): string {
+  const token = getApiToken();
+  return token ? `${WS_URL}?token=${encodeURIComponent(token)}` : WS_URL;
+}
+
 export const DIRECTIONS = ["north", "south", "east", "west"] as const;
 export type Direction = (typeof DIRECTIONS)[number];
 /** Categorical slot per approach: fixed order, so a direction keeps its colour everywhere. */
@@ -241,7 +270,11 @@ export interface RunRequest {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(API_URL + path, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    headers: {
+      "Content-Type": "application/json",
+      ...(getApiToken() ? { Authorization: `Bearer ${getApiToken()}` } : {}),
+      ...(init?.headers ?? {}),
+    },
     cache: "no-store",
   });
   if (!res.ok) {
@@ -252,6 +285,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* keep statusText */
     }
+    if (res.status === 401) detail += " Enter the API token in the header (🔑).";
     throw new Error(`${res.status}: ${detail}`);
   }
   return res.json() as Promise<T>;

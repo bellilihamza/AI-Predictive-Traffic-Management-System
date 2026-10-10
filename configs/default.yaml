@@ -132,6 +132,11 @@ dashboard:
   max_messages_per_second: 10   # WebSocket snapshot rate limit
   history_seconds: 900          # recent snapshots kept for the live charts
   cors_origins: ["http://localhost:3000", "http://127.0.0.1:3000"]
+  # Access control (docs/api.md): actions (start / stop / speed / switch controller / register an
+  # emergency vehicle) need "Authorization: Bearer <token>" when the env var below holds a token
+  # (>= 16 characters); without a token they are accepted from this machine only.
+  api_token_env: TRAFFIC_API_TOKEN
+  protect_reads: false          # true: reading data needs the token too (or a local client)
 
 emergency:
   # Emergency vehicle priority and green corridors (docs/emergency.md). An extra decision layer around
