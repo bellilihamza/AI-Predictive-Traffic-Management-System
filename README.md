@@ -53,6 +53,10 @@ Linux / CI: `pip install -r requirements-dev.txt -c requirements-lock.txt` (bund
 (`.github/workflows/ci.yml`) runs the tests and the dashboard lint / build / production audit on every push.
 See [`docs/setup.md`](docs/setup.md) for details.
 
+`--gui` opens `sumo-gui` zoomed on the junction(s), with the "real world" scheme (car shapes, lane
+arrows), a green background and varied car colours (`src/simulation/gui_view.py`, `sumo/gui/view.xml`).
+Display only: GUI and headless runs give the same results.
+
 ## What milestone 1 contains
 
 ```text

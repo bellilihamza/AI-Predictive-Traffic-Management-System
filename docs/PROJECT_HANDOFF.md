@@ -308,7 +308,7 @@ minutes): occlusion by trees and id switches.
 
 Last full run, locally (Windows 11, Python 3.12.10, system SUMO 1.27.1 plus `eclipse-sumo` /
 `libsumo` 1.28.0 wheels in `.venv`, ultralytics 8.4.174, torch 2.14.1 CPU, trained models present,
-AIC21 files present): **291 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
+AIC21 files present): **297 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
 Frontend (local, 2026-10-10): `npm run lint` and `npm run build` exit 0; 5 of 5 Playwright tests
 passed (see "Final status"; Chromium via `CHROMIUM_PATH` where `npx playwright install` stalls).
 
@@ -377,7 +377,9 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 
 ## M. Files created / modified recently
 
-* API access control (latest commit): `backend/app/security.py` (new), `backend/app/main.py`, `backend/app/api/routes.py`,
+* sumo-gui display (latest commit): `src/simulation/gui_view.py` (new), `sumo/gui/view.xml` (new),
+  `src/simulation/session.py` (GUI runs only), `tests/unit/test_gui_view.py` (new), `README.md`, this file.
+* API access control (`ec1cb87`): `backend/app/security.py` (new), `backend/app/main.py`, `backend/app/api/routes.py`,
   `src/config.py` / `configs/default.yaml` (`dashboard.api_token_env`, `protect_reads`), `backend/tests/test_auth.py`
   (new), `backend/tests/test_api.py` (local test client), `frontend/lib/api.ts`, `frontend/lib/useLiveFeed.ts`,
   `frontend/components/ApiTokenControl.tsx` (new), `frontend/app/layout.tsx`, `docs/api.md`, `README.md`, this file.
@@ -704,7 +706,7 @@ python scripts/generate_history.py --network grid --weeks 5 --workers 4
 python -m src.prediction.train --network grid
 
 # 4. tests
-python -m pytest -q                                   # last local run: 291 passed (AIC21 files present)
+python -m pytest -q                                   # last local run: 297 passed (AIC21 files present)
 python -m pytest -q -m "not sumo"                     # quick run without SUMO
 python -m pytest -q tests/unit/test_vision.py tests/integration/test_aicity21_data.py -rs
 
@@ -811,7 +813,7 @@ repository's configured author, without a Claude co-author line.
    feature/ai-traffic-prediction, in sync with origin.
 2. Verify the environment (.venv, requirements, sumo --version, trained models present or
    regenerate them as in section P) and the AIC21 files under datasets/external/aicity2021/.
-3. Run python -m pytest -q and report the exact result (last: 291 passed).
+3. Run python -m pytest -q and report the exact result (last: 297 passed).
 4. Re-run the cam_5 sample once (process_video.py --camera aicity21_cam_5_sample, then
    evaluate_counting.py) and confirm it still gives 82 counted, error 24, before changing anything.
 5. All milestones are complete (see "Final status"). Do optional work only when the user asks

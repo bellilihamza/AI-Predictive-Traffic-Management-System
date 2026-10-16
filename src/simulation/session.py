@@ -129,6 +129,7 @@ class SimulationSession:
         self.blocked = 0
         self.done = False
         self.client: SumoClient | None = None
+        self.decorator = None   # sumo-gui display only (src/simulation/gui_view.py)
 
     # ------------------------------------------------ single-intersection view
     @property
@@ -179,7 +180,11 @@ class SimulationSession:
         if self.tripinfo is not None:
             args += ["--tripinfo-output", str(self.tripinfo), "--device.emissions.probability", "1"]
         if self.gui:
+            from src.simulation.gui_view import GUI_SETTINGS
+
             args += ["--start", "true", "--quit-on-end", "true", "--delay", str(self.gui_delay_ms)]
+            if GUI_SETTINGS.is_file():   # display only (car shapes, lane arrows); no effect on results
+                args += ["--gui-settings-file", str(GUI_SETTINGS)]
         return args
 
     def start(self) -> "SimulationSession":
@@ -193,6 +198,11 @@ class SimulationSession:
             node.adapter = TraciAdapter(self.client, node.cfg, sim_epoch=self.spec.sim_epoch)
             node.adapter.initialise()
             node.adapter.apply_signal(node.safety.phase)
+        if self.gui:
+            from src.simulation.gui_view import GuiDecorator
+
+            self.decorator = GuiDecorator(self.client.connection, [n.cfg.tls_id for n in self.nodes.values()])
+            self.decorator.setup()
         if self.emergency is not None:
             from src.simulation.emergency_source import SumoEmergencySource
 
@@ -240,6 +250,8 @@ class SimulationSession:
         if self.adapter is None:
             raise RuntimeError("session not started")
         self.client.step()
+        if self.decorator is not None:
+            self.decorator.step()
         duration = self.spec.duration
         now = self.adapter.sim_time()
 

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- sumo-gui display settings for GUI runs (src/simulation/gui_view.py). Display only: loading or
+     changing this file never changes a simulation result. The "real world" scheme draws vehicles as
+     car shapes, with lane arrows and lane markings. To use it when opening sumo-gui by hand, load it
+     with the gui-settings-file option (short form: -g sumo/gui/view.xml). -->
+<viewsettings>
+    <scheme name="real world"/>
+</viewsettings>
