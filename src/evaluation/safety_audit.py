@@ -242,9 +242,11 @@ class LogCoverage:
 
 
 def log_coverage(experiments: Path) -> list[LogCoverage]:
-    """For every committed runs.csv: how many of its runs have a per-run signal log on disk."""
+    """For every runs.csv (a documented set of runs, at any depth): how many of its runs have a per-run
+    signal log on disk, under the runs/ folder next to it."""
     out = []
-    for runs_file in sorted(experiments.glob("*/*/runs.csv")):
+    files = (p for p in experiments.rglob("runs.csv") if "runs" not in p.relative_to(experiments).parts[:-1])
+    for runs_file in sorted(files):
         runs = len(_read_csv(runs_file))
         logs = len(list((runs_file.parent / "runs").rglob("signal_actions.csv"))) if (runs_file.parent / "runs").is_dir() else 0
         out.append(LogCoverage(runs_file, runs, logs))
@@ -380,11 +382,16 @@ def recorded_teleports(experiments: Path) -> dict[str, int]:
 def log_group(path: Path, experiments: Path) -> str:
     """Where a log comes from: a documented day evaluation, an undocumented run, or the video."""
     parts = path.relative_to(experiments).parts
-    if parts[0] == "day_evaluation":
-        documented = (experiments / parts[0] / parts[1] / "runs.csv").is_file()
-        return f"day evaluation {parts[1]}" + ("" if documented else " (interrupted, no runs.csv; not cited)")
     if parts[0] == "vision":
         return "video shadow controller (advisory)"
+    for folder in path.parents:               # the nearest folder with a runs.csv documents this run
+        if folder == experiments or experiments not in folder.parents:
+            break
+        if (folder / "runs.csv").is_file():
+            name = folder.relative_to(experiments).as_posix()
+            return f"day evaluation {folder.name}" if parts[0] == "day_evaluation" else f"runs of {name}/runs.csv"
+    if parts[0] == "day_evaluation":
+        return f"day evaluation {parts[1]} (interrupted, no runs.csv; not cited)"
     return f"scenario runs in experiments/{parts[0]}/ (not documented results)"
 
 
