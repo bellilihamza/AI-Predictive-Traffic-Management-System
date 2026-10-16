@@ -179,6 +179,31 @@ def test_report_and_records():
         run_spec(load_spec(SPEC), PROJECT_ROOT, only=["nope"])
 
 
+def test_preregistered_confirmation_analysis_is_fixed_and_executable(tmp_path):
+    """configs/analysis/confirmation.yaml (docs/preregistration.md): the pre-specified settings and the two
+    primary comparisons, and it runs on stand-in files with the columns evaluate_days.py writes."""
+    spec = load_spec(PROJECT_ROOT / "configs" / "analysis" / "confirmation.yaml")
+    assert spec["settings"] == {"confidence": 0.95, "margin": 0.02, "resamples": 10000, "seed": 20261016}
+    primary = {c["id"]: c for c in spec["comparisons"] if c["id"].startswith("P")}
+    assert set(primary) == {"P1-single-predictive-vs-adaptive", "P2-grid-predictive-vs-adaptive"}
+    assert all(c["metrics"] == ["avg_waiting_time"] and c["baseline"] == {"controller": "adaptive"}
+               for c in primary.values())
+    runs = {c["runs"] for c in spec["comparisons"]}
+    assert all(r.startswith("experiments/confirmation/") for r in runs)
+
+    metrics = sorted({m for c in spec["comparisons"] for m in c["metrics"]})
+    rng = np.random.default_rng(1)
+    for r in runs:
+        rows = [{"day": f"2026-04-{6 + i:02d}", "day_type": "weekday" if i < 3 else "friday", "seed": 202 + i,
+                 "controller": ctrl, **{m: float(rng.uniform(1, 20)) for m in metrics}}
+                for i in range(4) for ctrl in ("fixed_tuned", "adaptive", "predictive(w=0.25,h=5)")]
+        (tmp_path / r).parent.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(rows).to_csv(tmp_path / r, index=False)
+    _, outcomes = run_spec(spec, tmp_path)
+    assert all(o.result is not None and o.result.n == (3 if o.group == "weekday" else 1 if o.group else 4)
+               for o in outcomes)
+
+
 def test_script_ad_hoc_comparison_writes_outputs(tmp_path):
     runs = write_runs(tmp_path / "runs.csv", [("d1", 1, "a", 5.0), ("d2", 2, "a", 6.0), ("d3", 3, "a", 7.0),
                                               ("d1", 1, "b", 4.0), ("d2", 2, "b", 5.5), ("d3", 3, "b", 6.0)])

@@ -180,7 +180,8 @@ not inside junctions, by default.
      180 values from them, and this ledger tabulates 98 metric comparisons on them.
    * No parameter was found to be tuned on them: the weight was tuned on the validation week, RL
      checkpoints on two validation days, model selection on validation skill.
-   * But the week is no longer an untouched test set. Confirmatory claims need fresh days.
+   * But the week is no longer an untouched test set. Confirmatory claims need fresh days: the plan
+     for them is `docs/preregistration.md` (analysis in `configs/analysis/confirmation.yaml`).
 3. **Environment drift:** see section 2 (+0.4 %, cloud vs local).
 4. **Weight tuning with in-sample forecasts.**
    * The predictive weight 0.25 was chosen on the validation week with `random_forest_v1`, which

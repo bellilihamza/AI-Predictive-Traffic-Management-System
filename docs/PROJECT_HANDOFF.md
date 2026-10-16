@@ -118,6 +118,12 @@ video, and no result here comes from a real signal.
   * cloud and local grid runs differ by 0.4 % on the same seeds.
 * Corrected: −2.2 % → −2.1 %, 76 → 77 unassigned, "25–35 %" → "20–35 %", wording that overstated
   results (ledger §8).
+* **Next: the confirmation on fresh days**, pre-registered in `docs/preregistration.md`:
+  * control (A4): 28 single + 14 grid days, plus two demand-stress levels;
+  * forecasting (A5): the same fresh days, inference only;
+  * the analysis is in `configs/analysis/confirmation.yaml`;
+  * the four helper pieces listed in its §8 must be committed before any analysed run, which goes on
+    Colab.
 
 **Next step: held-out counting validation** (`docs/vision.md` §6.8), research only.
 * Done: 10 one-minute windows frozen; blind labelling tool `scripts/label_counts.py`; window scorer

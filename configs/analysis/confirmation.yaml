@@ -1,0 +1,108 @@
+# Pre-registered analysis of the A4 confirmation runs (docs/preregistration.md §5).
+# Frozen with docs/preregistration.md: never edited after that commit; changes go under
+# "Deviations" there. Run, once the merged runs.csv files exist:
+#   python scripts/paired_stats.py --spec configs/analysis/confirmation.yaml
+#
+# Primary: P1 (single) and P2 (grid), mean waiting time per day, predictive vs adaptive.
+# Everything else is secondary / exploratory. Same settings as the documented analysis.
+# All data is SYNTHETIC / SIMULATED.
+
+settings:
+  confidence: 0.95
+  margin: 0.02
+  resamples: 10000
+  seed: 20261016
+
+comparisons:
+
+  # --- primary ---------------------------------------------------------------------------------
+
+  - id: P1-single-predictive-vs-adaptive
+    title: "P1 (primary). Single intersection, 28 fresh days: predictive vs adaptive"
+    doc: docs/preregistration.md §4-5
+    runs: experiments/confirmation/single/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)"}
+    metrics: [avg_waiting_time]
+
+  - id: P2-grid-predictive-vs-adaptive
+    title: "P2 (primary). 2x2 grid, 14 fresh days: predictive (lstm_grid_v1) vs adaptive"
+    doc: docs/preregistration.md §4-5
+    runs: experiments/confirmation/grid/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)"}
+    metrics: [avg_waiting_time]
+
+  # --- secondary: replication and robustness -------------------------------------------------------
+
+  - id: S1-single-adaptive-vs-fixed-tuned
+    title: "S1 (secondary). Single, 28 fresh days: adaptive vs fixed_tuned"
+    doc: docs/preregistration.md §4
+    runs: experiments/confirmation/single/runs.csv
+    pair_by: [day]
+    baseline: {controller: fixed_tuned}
+    candidate: {controller: adaptive}
+    metrics: [avg_waiting_time]
+
+  - id: S2-grid-adaptive-vs-fixed-tuned
+    title: "S2 (secondary). Grid, 14 fresh days: adaptive vs fixed_tuned"
+    doc: docs/preregistration.md §4
+    runs: experiments/confirmation/grid/runs.csv
+    pair_by: [day]
+    baseline: {controller: fixed_tuned}
+    candidate: {controller: adaptive}
+    metrics: [avg_waiting_time]
+
+  - id: S3-single-demand-1.25
+    title: "S3 (secondary, out of the forecaster's training range). Single, demand x1.25: predictive vs adaptive"
+    doc: docs/preregistration.md §2, §4
+    runs: experiments/confirmation/single-scale-1.25/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)"}
+    metrics: [avg_waiting_time, max_waiting_time, teleports]
+
+  - id: S3-single-demand-1.50
+    title: "S3 (secondary, out of the forecaster's training range). Single, demand x1.5: predictive vs adaptive"
+    doc: docs/preregistration.md §2, §4
+    runs: experiments/confirmation/single-scale-1.50/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)"}
+    metrics: [avg_waiting_time, max_waiting_time, teleports]
+
+  # --- exploratory: secondary metrics of P1 / P2 ----------------------------------------------------
+
+  - id: X-single-predictive-vs-adaptive-metrics
+    title: "Exploratory. Single, 28 fresh days: predictive vs adaptive, secondary metrics"
+    doc: docs/preregistration.md §5
+    runs: experiments/confirmation/single/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)"}
+    metrics: [avg_travel_time, avg_queue_length, max_queue_length, worst_direction_avg_wait, fairness_jain_wait,
+              am_peak_avg_waiting_time, pm_peak_avg_waiting_time, incident_avg_waiting_time, p95_waiting_time,
+              max_waiting_time, teleports, colliding_vehicles, emergency_stops]
+
+  - id: X-grid-predictive-vs-adaptive-metrics
+    title: "Exploratory. Grid, 14 fresh days: predictive vs adaptive, secondary metrics"
+    doc: docs/preregistration.md §5
+    runs: experiments/confirmation/grid/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)"}
+    metrics: [avg_travel_time, avg_queue_length, max_queue_length, worst_direction_avg_wait, fairness_jain_wait,
+              am_peak_avg_waiting_time, pm_peak_avg_waiting_time, incident_avg_waiting_time, p95_waiting_time,
+              max_waiting_time, teleports, colliding_vehicles, emergency_stops]
+
+  - id: X-single-predictive-vs-adaptive-by-day-type
+    title: "Exploratory. Single, 28 fresh days: predictive vs adaptive per day type"
+    doc: docs/preregistration.md §5
+    runs: experiments/confirmation/single/runs.csv
+    pair_by: [day]
+    expand: day_type
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)"}
+    metrics: [avg_waiting_time]
