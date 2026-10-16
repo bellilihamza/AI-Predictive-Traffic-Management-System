@@ -122,8 +122,13 @@ video, and no result here comes from a real signal.
   * control (A4): 28 single + 14 grid days, plus two demand-stress levels;
   * forecasting (A5): the same fresh days, inference only;
   * the analysis is in `configs/analysis/confirmation.yaml`;
-  * the four helper pieces listed in its §8 must be committed before any analysed run, which goes on
-    Colab.
+  * the four helper pieces of its §8 now exist:
+    * `--demand-scale` in `scripts/evaluate_days.py`;
+    * `scripts/merge_day_runs.py`;
+    * `scripts/evaluate_forecasters.py` (inference only, leakage checks);
+    * `scripts/run_confirmation.py` with `notebooks/confirmation_colab.ipynb`;
+  * the runs go on Colab (CPU runtime), from a `git bundle` and the model folders on Drive;
+  * `python scripts/run_confirmation.py plan` lists every command without running anything.
 
 **Next step: held-out counting validation** (`docs/vision.md` §6.8), research only.
 * Done: 10 one-minute windows frozen; blind labelling tool `scripts/label_counts.py`; window scorer
@@ -409,6 +414,17 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 
 ## M. Files created / modified recently
 
+* Confirmation tooling (2026-10-16, after the pre-registration `80a571b`; no controller, model, metric
+  or analysis changed):
+  * `src/simulation/demand.py` (`scaled_demand_config`), `src/simulation/history.py`
+    (`prepare_any_day(demand_config=)`), `scripts/evaluate_days.py` (`--demand-scale`, `demand_scale` column);
+  * `scripts/merge_day_runs.py` (new);
+  * `src/prediction/fresh_eval.py` and `scripts/evaluate_forecasters.py` (new);
+  * `scripts/run_confirmation.py` and `notebooks/confirmation_colab.ipynb` (new);
+  * `src/evaluation/safety_audit.py`: `runs.csv` found at any depth, so the pre-registered
+    `--experiments experiments/confirmation` works;
+  * tests: `tests/unit/test_demand.py`, `tests/unit/test_merge_day_runs.py`, `tests/unit/test_fresh_eval.py`,
+    `tests/unit/test_run_confirmation.py`.
 * Evidence ledger and paired statistics (2026-10-16): `docs/evidence.md` (new),
   `src/evaluation/paired.py` (new), `scripts/paired_stats.py` (new),
   `configs/analysis/paired_comparisons.yaml` (new), `tests/unit/test_paired_stats.py` (new),
