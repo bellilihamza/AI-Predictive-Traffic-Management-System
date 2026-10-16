@@ -13,6 +13,9 @@ Usage:
     # explicit days (the split then only labels the folder), demand scaled x1.25 (demand stress)
     python scripts/evaluate_days.py --split test --days 2026-04-06 --controllers adaptive predictive \
         --sumo-seed 202 --demand-scale 1.25
+    # predictive controller variants side by side (configs/controllers/predictive_variants.yaml)
+    python scripts/evaluate_days.py --split val --controllers adaptive predictive \
+        --variants baseline i1_surge i2_waiting_only i2_cap i3_guard
 
 Days come from the prediction model's metadata (validation or test dates), so
 evaluation days are never days the model was fitted on. The demand of each day
@@ -32,10 +35,11 @@ from datetime import date, datetime, time
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.config import AppConfig, load_config  # noqa: E402
+from src.config import PROJECT_ROOT, AppConfig, load_config  # noqa: E402
 from src.evaluation.metrics import parse_tripinfo, window_metrics  # noqa: E402
 from src.logging_config import setup_logging  # noqa: E402
 from src.prediction.registry import load_model, resolve_model_path  # noqa: E402
@@ -51,9 +55,27 @@ SUMMARY_METRICS = ["avg_waiting_time", "avg_queue_length", "max_queue_length", "
 SAFETY_METRICS = ["max_waiting_time", "p95_waiting_time", "teleports", "colliding_vehicles", "emergency_stops"]
 
 
-def variant_label(controller: str, weight: float | None, horizon: int | None, model: str | None = None) -> str:
+VARIANTS_FILE = PROJECT_ROOT / "configs" / "controllers" / "predictive_variants.yaml"
+# Fields a variant may set; weight, horizon and model come from --weights / --horizons / --model.
+VARIANT_FIELDS = ("anticipation", "surge_window_s", "apply_to", "cap_ratio", "anticipation_max_wait_s")
+
+
+def load_variants(path: Path = VARIANTS_FILE) -> dict[str, dict]:
+    """Named predictive-controller variants: name -> fields of controllers.predictive to override."""
+    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    variants = raw.get("variants") or {}
+    for name, options in variants.items():
+        unknown = set(options or {}) - set(VARIANT_FIELDS)
+        if unknown:
+            raise SystemExit(f"{path}: variant {name!r} sets {sorted(unknown)}; allowed: {list(VARIANT_FIELDS)}")
+    return {name: dict(options or {}) for name, options in variants.items()}
+
+
+def variant_label(controller: str, weight: float | None, horizon: int | None, model: str | None = None,
+                  variant: str | None = None) -> str:
     label = controller if weight is None else f"{controller}(w={weight:g},h={horizon})"
-    return label if model is None else f"{label}[{model}]"
+    label = label if model is None else f"{label}[{model}]"
+    return label if variant is None else f"{label}@{variant}"
 
 
 def incident_window(inc) -> tuple[float, float]:
@@ -89,20 +111,22 @@ def _mean_of(rows: list[dict], key: str) -> float:
     return sum(r[key] for r in rows) / len(rows) if rows else 0.0
 
 
-def with_predictive(cfg: AppConfig, weight: float, horizon: int) -> AppConfig:
-    predictive = dataclasses.replace(cfg.controllers.predictive, prediction_weight=weight, horizon_min=horizon)
+def with_predictive(cfg: AppConfig, weight: float, horizon: int, options: dict | None = None) -> AppConfig:
+    predictive = dataclasses.replace(cfg.controllers.predictive, prediction_weight=weight, horizon_min=horizon,
+                                     **(options or {}))
     return dataclasses.replace(cfg, controllers=dataclasses.replace(cfg.controllers, predictive=predictive))
 
 
 def run_job(day_iso: str, controller: str, weight: float | None, horizon: int | None, model_id: str,
             demand_seed: int, sumo_seed_base: int, out_root: str, network: str = "single",
-            label_model: bool = False, demand_scale: float = 1.0) -> dict:
+            label_model: bool = False, demand_scale: float = 1.0, variant: str | None = None,
+            variant_options: dict | None = None) -> dict:
     cfg = load_config().with_network(network)
     if weight is not None:
-        cfg = with_predictive(cfg, weight, horizon)
+        cfg = with_predictive(cfg, weight, horizon, variant_options)
     day = date.fromisoformat(day_iso)
     uses_model = controller in ("predictive", "rl_pred")
-    label = variant_label(controller, weight, horizon, model_id if label_model and uses_model else None)
+    label = variant_label(controller, weight, horizon, model_id if label_model and uses_model else None, variant)
     run_dir = Path(out_root) / "runs" / day_iso
     # demand stress: the same day with every profile value scaled (nominal runs keep the default path)
     demand_config = scaled_demand_config(load_demand_config(), demand_scale) if demand_scale != 1.0 else None
@@ -112,7 +136,8 @@ def run_job(day_iso: str, controller: str, weight: float | None, horizon: int | 
         predictor = ({i: load_predictor(cfg, model_id, i) for i in cfg.net.ids} if len(cfg.net.ids) > 1
                      else load_predictor(cfg, model_id))
     seed = day_seed(sumo_seed_base, day)
-    safe = label.replace("(", "_").replace(")", "").replace(",", "_").replace("=", "").replace("[", "_").replace("]", "")
+    safe = (label.replace("(", "_").replace(")", "").replace(",", "_").replace("=", "").replace("[", "_")
+            .replace("]", "").replace("@", "_"))
     result = run_simulation(controller, spec, seed=seed, cfg=cfg, output_root=run_dir, predictor=predictor,
                             experiment_id=f"EVAL-{day_iso}-{safe}", write_timeseries=False)
 
@@ -216,9 +241,24 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--demand-scale", type=float, default=1.0,
                         help="multiply every demand profile value (demand stress, docs/preregistration.md section 2)")
+    parser.add_argument("--variants", nargs="+", default=None,
+                        help="predictive controller variants to run side by side (names in --variants-file); "
+                             "default: the configured controller only, without a variant label")
+    parser.add_argument("--variants-file", default=str(VARIANTS_FILE), help="YAML file of named variants")
     args = parser.parse_args()
     if not args.demand_scale > 0:
         raise SystemExit(f"--demand-scale must be > 0, got {args.demand_scale}")
+    variant_options: dict[str, dict] = {}
+    if args.variants:
+        if "predictive" not in args.controllers:
+            raise SystemExit("--variants applies to the predictive controller; add predictive to --controllers")
+        if len(set(args.variants)) != len(args.variants):
+            raise SystemExit(f"--variants lists a variant twice: {args.variants}")
+        known = load_variants(Path(args.variants_file))
+        missing = [v for v in args.variants if v not in known]
+        if missing:
+            raise SystemExit(f"Unknown variant(s) {missing}; {args.variants_file} defines {sorted(known)}")
+        variant_options = {v: known[v] for v in args.variants}
 
     setup_logging("WARNING")
     cfg = load_config().with_network(args.network)
@@ -228,6 +268,10 @@ def main() -> None:
     days = args.days or meta["data_window"][args.split]
     weights = args.weights if args.weights else [cfg.controllers.predictive.prediction_weight]
     horizons = args.horizons if args.horizons else [cfg.controllers.predictive.horizon_min]
+    for options in variant_options.values():          # invalid values fail here, before any run starts
+        for w in weights:
+            for h in horizons:
+                with_predictive(cfg, w, h, options)
 
     suffix = args.split if args.network == "single" else f"{args.network}-{args.split}"
     out = cfg.paths.experiments_dir / "day_evaluation" / f"{datetime.now():%Y%m%d-%H%M%S}-{suffix}"
@@ -237,16 +281,18 @@ def main() -> None:
     for day in days:
         for c in args.controllers:
             if c == "predictive":
-                jobs += [(day, c, w, h, m) for w in weights for h in horizons for m in models]
+                jobs += [(day, c, w, h, m, v) for w in weights for h in horizons for m in models
+                         for v in (args.variants or [None])]
             else:
-                jobs.append((day, c, None, None, meta["model_id"]))
+                jobs.append((day, c, None, None, meta["model_id"], None))
     print(f"{len(days)} days ({args.split}) x {len(jobs) // len(days)} controllers = {len(jobs)} runs, "
           f"model {meta['model_id']}", flush=True)
 
     rows = []
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         futures = [pool.submit(run_job, d, c, w, h, m, args.demand_seed, args.sumo_seed, str(out), args.network,
-                               len(models) > 1, args.demand_scale) for d, c, w, h, m in jobs]
+                               len(models) > 1, args.demand_scale, v, variant_options.get(v))
+                   for d, c, w, h, m, v in jobs]
         for i, fut in enumerate(as_completed(futures), 1):
             row = fut.result()
             rows.append(row)
@@ -261,8 +307,13 @@ def main() -> None:
               f"demand seed {args.demand_seed}"
               + (f", demand scaled x{args.demand_scale:g}." if args.demand_scale != 1.0 else "."), ""]
     (out / "summary.md").write_text("\n".join(header) + summarise(runs) + "\n", encoding="utf-8")
-    (out / "config.json").write_text(json.dumps({**vars(args), "days": days, "models": models}, indent=2),
-                                     encoding="utf-8")
+    record = {**vars(args), "days": days, "models": models}
+    if variant_options:          # every variant field of every variant as run, defaults included
+        record["variant_options"] = {
+            v: {f: getattr(with_predictive(cfg, weights[0], horizons[0], o).controllers.predictive, f)
+                for f in VARIANT_FIELDS}
+            for v, o in variant_options.items()}
+    (out / "config.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
     print("\n".join(header) + summarise(runs))
     print(f"Results written to {out}")
 

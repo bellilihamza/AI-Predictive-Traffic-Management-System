@@ -414,6 +414,17 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 
 ## M. Files created / modified recently
 
+* Predictive controller variants I1–I3 (2026-10-17; optional, all off by default, **not yet simulated**;
+  `docs/experiments.md` §7):
+  * `src/config.py` (`PredictiveControllerConfig`: `anticipation`, `surge_window_s`, `apply_to`, `cap_ratio`,
+    `anticipation_max_wait_s`, validated), `configs/default.yaml` (the same keys, off);
+  * `src/control/adaptive.py` (`anticipate` hook, behaviour unchanged), `src/control/predictive.py` (I1–I3);
+  * `configs/controllers/predictive_variants.yaml` (new: `baseline`, `i1_surge`, `i2_waiting_only`, `i2_cap`,
+    `i3_guard`), `scripts/evaluate_days.py` (`--variants`, `--variants-file`; labels `…@<variant>`, exact
+    settings in `config.json`);
+  * `tests/unit/test_predictive_variants.py` (new; with the defaults, decisions and logged reasons equal the
+    original controller's on 1 152 state / forecast pairs for each of 6 weight / warm-up settings).
+  * Tests run: `tests/unit` (no SUMO simulation was run for this change).
 * Confirmation tooling (2026-10-16, after the pre-registration `80a571b`; no controller, model, metric
   or analysis changed):
   * `src/simulation/demand.py` (`scaled_demand_config`), `src/simulation/history.py`

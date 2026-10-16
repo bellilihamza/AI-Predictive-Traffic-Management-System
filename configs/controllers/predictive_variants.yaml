@@ -1,0 +1,24 @@
+# Named variants of the predictive controller (src/control/predictive.py, docs/experiments.md section 7).
+#
+# Each variant overrides fields of controllers.predictive in configs/default.yaml; prediction_weight,
+# horizon_min and the model come from evaluate_days.py (--weights, --horizons, --model) and are the
+# same for every variant of one run. `baseline` overrides nothing: it is the original controller.
+# Each improvement is a separate variant, so its effect can be measured on its own:
+#
+#   python scripts/evaluate_days.py --split val --controllers adaptive predictive \
+#       --variants baseline i1_surge i2_waiting_only i2_cap i3_guard
+#
+# The values are untuned starting points. No variant has been simulated, and none is claimed to be
+# better than the baseline. Their values are chosen (I4) on validation days only, never on the test
+# week or on confirmation days (docs/preregistration.md).
+variants:
+  baseline: {}
+  i1_surge:                      # I1: only the predicted increase over the observed arrival rate
+    anticipation: surge
+    surge_window_s: 300
+  i2_waiting_only:               # I2: forecast may hand green over earlier, never hold it longer
+    apply_to: waiting
+  i2_cap:                        # I2: forecast term at most half of the group's current pressure
+    cap_ratio: 0.5
+  i3_guard:                      # I3: forecast cannot hold green once a waiting approach's mean wait reaches 30 s
+    anticipation_max_wait_s: 30

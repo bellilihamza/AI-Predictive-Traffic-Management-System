@@ -567,6 +567,37 @@ exception is RL in severe congestion (E): 269 s on average.
   percent in normal traffic are within seed-to-seed variation unless the better / worse counts in
   `summary.md` are one-sided (as in I).
 
+## 7. Predictive controller variants I1–I3 (implemented, not yet evaluated)
+
+**No results exist for these variants. None is claimed to improve on the baseline.**
+
+**Why** (sections 3.1, 3.3, 5.2–5.5):
+* the original term adds the predicted arrival *level* to both phase groups;
+* every weight above 0.25 made wait and fairness worse on the validation week;
+* the worst-served approach waits longer on the grid (+13.2 %, established);
+* a better forecaster did not change control (LSTM vs random forest equivalent within ±2 %).
+
+**Options** (`controllers.predictive`, all off by default; `src/control/predictive.py`):
+
+| Variant | Setting | Effect |
+|---|---|---|
+| `baseline` | none | the original controller |
+| `i1_surge` | `anticipation: surge`, `surge_window_s: 300` | term = weight × Σ over the group's approaches of max(0, predicted − observed arrivals/min over the last 300 s); 0 until 300 s are observed |
+| `i2_waiting_only` | `apply_to: waiting` | only the waiting group gets the term: a forecast can bring green earlier, never hold it longer |
+| `i2_cap` | `cap_ratio: 0.5` | a group's term is at most 0.5 × its current pressure |
+| `i3_guard` | `anticipation_max_wait_s: 30` | once a waiting approach's mean wait reaches 30 s, the served group's term is 0 |
+
+**How the variants are run:**
+* the exact settings are in `configs/controllers/predictive_variants.yaml`;
+* each variant changes one option, so its effect can be measured on its own;
+* a day evaluation records every variant's settings in its `config.json` and labels its runs
+  `predictive(w=…,h=…)@<variant>`.
+
+**Fixed before any variant is simulated:**
+* the values above are untuned starting points;
+* they are chosen (I4) on the validation week only, with forecasters fitted on the training weeks only (`docs/evidence.md` §7, item 4);
+* never on the test week or on confirmation days.
+
 ## Limitations
 
 * 3 seeds per scenario (sections 1–2), 7 days per split (sections 3–4), one training seed per RL policy. Paired confidence intervals and tests for every documented comparison: `docs/evidence.md` and `python scripts/paired_stats.py` (added 2026-10-16; smallest effect of practical interest ±2 %).

@@ -73,6 +73,13 @@ controllers:
     horizon_min: 5
     use_warmup: true          # use the historical-average forecast before 15 min of history exist
     model: null               # e.g. random_forest_v1; null = most recent model trained on this network
+    # Optional variants, untested hypotheses (configs/controllers/predictive_variants.yaml).
+    # These values switch them all off, i.e. the controller described above.
+    anticipation: level            # I1: level, or surge = predicted rate above the observed one
+    surge_window_s: 300            # I1: seconds of observed arrivals a surge is measured against
+    apply_to: both                 # I2: both groups, or waiting = the forecast never holds green longer
+    cap_ratio: null                # I2: term at most cap_ratio x the group's current pressure
+    anticipation_max_wait_s: null  # I3: forecast cannot hold green once a waiting approach's mean wait reaches this (s)
   rl:
     model: null               # PPO policy id for `rl` (e.g. ppo_v1); null = latest ppo_v*
     model_pred: null          # policy for `rl_pred` (observation includes forecasts); null = latest ppo_pred_v*

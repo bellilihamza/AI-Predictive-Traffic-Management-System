@@ -39,6 +39,13 @@ class AdaptiveController(TrafficController):
         """Extra pressure from forecasts. The reactive controller ignores predictions."""
         return 0.0, {}
 
+    def anticipate(self, inter: IntersectionState, served: PhaseGroup, waiting: PhaseGroup,
+                   prediction: Any | None) -> tuple[float, dict[str, Any], float, dict[str, Any]]:
+        """Extra pressure (and reason details) for the served and the waiting group."""
+        a_served, served_info = self.anticipation(served, prediction)
+        a_waiting, waiting_info = self.anticipation(waiting, prediction)
+        return a_served, served_info, a_waiting, waiting_info
+
     def decide(self, state: TrafficState, prediction: Any | None = None) -> ControlDecision:
         inter = state.intersection()
         phase = inter.signal_phase
@@ -46,8 +53,7 @@ class AdaptiveController(TrafficController):
             return ControlDecision.keep(rule="transition_in_progress")
 
         served, waiting = phase.group, phase.group.other
-        a_served, served_info = self.anticipation(served, prediction)
-        a_waiting, waiting_info = self.anticipation(waiting, prediction)
+        a_served, served_info, a_waiting, waiting_info = self.anticipate(inter, served, waiting, prediction)
         p_served = self.pressure(inter, served) + a_served
         p_waiting = self.pressure(inter, waiting) + a_waiting
         waiting_has_demand = any(inter[d].vehicle_count > 0 for d in waiting.directions)

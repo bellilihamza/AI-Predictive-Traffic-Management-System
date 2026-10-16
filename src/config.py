@@ -171,12 +171,36 @@ class AdaptiveControllerConfig:
     max_red_wait: float = 90.0
 
 
+ANTICIPATION_MODES = ("level", "surge")
+ANTICIPATION_TARGETS = ("both", "waiting")
+
+
 @dataclass(frozen=True)
 class PredictiveControllerConfig:
     prediction_weight: float = 0.25  # pressure added per predicted arrival/minute of a phase group
     horizon_min: int = 5             # which forecast horizon to use
     use_warmup: bool = True          # also use historical-average forecasts during warm-up
     model: str | None = None         # model id under models/prediction; None = most recent
+    # Optional variants (src/control/predictive.py). The defaults are the original controller.
+    anticipation: str = "level"      # I1: "level" = predicted rate; "surge" = predicted rate above the observed one
+    surge_window_s: float = 300.0    # I1: seconds of observed arrivals the surge is measured against
+    apply_to: str = "both"           # I2: "both" phase groups, or only the "waiting" one
+    cap_ratio: float | None = None   # I2: anticipation of a group at most cap_ratio x its current pressure
+    anticipation_max_wait_s: float | None = None  # I3: no served-group term once a waiting approach's mean wait reaches it
+
+    def __post_init__(self) -> None:
+        if self.anticipation not in ANTICIPATION_MODES:
+            raise ConfigurationError(f"predictive.anticipation must be one of {ANTICIPATION_MODES}, "
+                                     f"got {self.anticipation!r}")
+        if self.apply_to not in ANTICIPATION_TARGETS:
+            raise ConfigurationError(f"predictive.apply_to must be one of {ANTICIPATION_TARGETS}, got {self.apply_to!r}")
+        if not self.surge_window_s > 0:
+            raise ConfigurationError(f"predictive.surge_window_s must be > 0, got {self.surge_window_s}")
+        if self.cap_ratio is not None and not self.cap_ratio >= 0:
+            raise ConfigurationError(f"predictive.cap_ratio must be >= 0 or null, got {self.cap_ratio}")
+        if self.anticipation_max_wait_s is not None and not self.anticipation_max_wait_s > 0:
+            raise ConfigurationError(f"predictive.anticipation_max_wait_s must be > 0 or null, "
+                                     f"got {self.anticipation_max_wait_s}")
 
 
 @dataclass(frozen=True)
