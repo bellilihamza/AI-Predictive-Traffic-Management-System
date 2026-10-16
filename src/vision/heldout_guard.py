@@ -120,7 +120,7 @@ class HeldOutGuard:
         digest = sha256_of(labels)
         release = next((r for r in self.releases if r.labels_sha256 == digest), None)
         if release is None:
-            raise HeldOutAccessError(f"{where}. The labels file {labels} (sha256 {digest[:12]}…) is not released in "
+            raise HeldOutAccessError(f"{where}. The labels file {labels} (sha256 {digest[:12]}...) is not released in "
                                      "configs/heldout/guard.yaml.")
         if stop > release.until_frame:
             raise HeldOutAccessError(f"{where}. The release allows frames below {release.until_frame}; this read would "
