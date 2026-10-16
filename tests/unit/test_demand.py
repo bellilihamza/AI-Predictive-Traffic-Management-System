@@ -80,3 +80,49 @@ def test_hourly_expected_demand():
     plans = hourly_expected_demand(d, 3600)
     assert len(plans) == 16 and plans[0][0] == 0 and plans[1][0] == 3600
     assert plans[1][1]["north"] > plans[0][1]["north"]  # 07:00-08:00 busier than 06:00-07:00
+
+
+def test_scaled_demand_is_the_same_day_with_more_traffic(tmp_path):
+    """Demand stress (docs/preregistration.md §2): every rate x factor, same noise and incidents."""
+    from src.config import load_config
+    from src.simulation.demand import scaled_demand_config
+    from src.simulation.history import prepare_any_day
+
+    scaled_cfg = scaled_demand_config(CFG, 1.5)
+    assert scaled_cfg["simulation"]["scale"] == pytest.approx(1.5 * CFG["simulation"]["scale"])
+    assert CFG["simulation"]["scale"] == load_demand_config()["simulation"]["scale"]     # original untouched
+    with pytest.raises(Exception, match="> 0"):
+        scaled_demand_config(CFG, 0)
+
+    day = date(2026, 4, 2)
+    nominal, scaled = generate_day(day, 2026, CFG), generate_day(day, 2026, scaled_cfg)
+    assert scaled.incidents == nominal.incidents and scaled.day_type == nominal.day_type
+    # realised rates are rounded to 0.1 veh/h, before and after scaling
+    for a, b in zip(nominal.windows + nominal.expected, scaled.windows + scaled.expected):
+        assert {k: (b[k] if k in ("begin", "end") else b[k] / 1.5) for k in b} == pytest.approx(a, abs=0.1)
+
+    cfg = load_config(env={})
+    _, spec_n = prepare_any_day(day, 2026, cfg, out_dir=tmp_path / "n")
+    _, spec_s = prepare_any_day(day, 2026, cfg, out_dir=tmp_path / "s", demand_config=scaled_cfg)
+    hourly_n = [rates for _, rates in spec_n.demand_schedule]
+    hourly_s = [rates for _, rates in spec_s.demand_schedule]
+    assert len(hourly_s) == len(hourly_n)
+    for hn, hs in zip(hourly_n, hourly_s):                     # the expected demand the Webster plans use
+        assert {k: v / 1.5 for k, v in hs.items()} == pytest.approx(hn, abs=0.1)
+    flows = lambda p: [float(x.split('"')[0]) for x in p.read_text().split('probability="')[1:]]  # noqa: E731
+    assert flows(tmp_path / "s" / "day.rou.xml") == pytest.approx(
+        [1.5 * f for f in flows(tmp_path / "n" / "day.rou.xml")], abs=3e-5)        # 0.1 veh/h rounding
+
+
+def test_scaled_demand_on_the_grid(tmp_path):
+    from src.config import load_config
+    from src.simulation.demand import scaled_demand_config
+    from src.simulation.history import prepare_any_day
+
+    cfg = load_config(env={}).with_network("grid")
+    day = date(2026, 4, 2)
+    demand_n, _ = prepare_any_day(day, 2026, cfg, out_dir=tmp_path / "n")
+    demand_s, _ = prepare_any_day(day, 2026, cfg, out_dir=tmp_path / "s", demand_config=scaled_demand_config(CFG, 1.25))
+    assert demand_s.incidents == demand_n.incidents
+    for a, b in zip(demand_n.windows, demand_s.windows):
+        assert {k: (v if k in ("begin", "end") else v / 1.25) for k, v in b.items()} == pytest.approx(a, abs=0.1)

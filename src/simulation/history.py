@@ -76,11 +76,12 @@ def prepare_network_day(day: date, demand_seed: int, cfg: AppConfig, out_dir: Pa
     return demand, spec
 
 
-def prepare_any_day(day: date, demand_seed: int, cfg: AppConfig, out_dir: Path | None = None):
+def prepare_any_day(day: date, demand_seed: int, cfg: AppConfig, out_dir: Path | None = None,
+                    demand_config: dict | None = None):
     """prepare_day on the single intersection, prepare_network_day on a network."""
     if len(cfg.net.ids) > 1:
-        return prepare_network_day(day, demand_seed, cfg, out_dir)
-    return prepare_day(day, demand_seed, cfg, out_dir)
+        return prepare_network_day(day, demand_seed, cfg, out_dir, demand_config)
+    return prepare_day(day, demand_seed, cfg, out_dir, demand_config)
 
 
 def run_record(result: RunResult, spec: SimulationSpec, purpose: str, seed: int,

@@ -6,6 +6,7 @@ is fully deterministic, so the historical dataset can be regenerated exactly.
 
 from __future__ import annotations
 
+import copy
 import random
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -30,6 +31,19 @@ def load_demand_config(path: str | Path | None = None) -> dict[str, Any]:
         if key not in data:
             raise ConfigurationError(f"{path} is missing the '{key}' section")
     return data
+
+
+def scaled_demand_config(config: Mapping[str, Any], factor: float) -> dict[str, Any]:
+    """A copy of ``config`` with every profile value multiplied by ``factor`` (on top of its own
+    ``simulation.scale``). The random draws of a day (noise, incidents) depend only on its seed and
+    date, so a scaled day is the same day with more (or less) traffic. Used for demand-stress runs
+    (docs/preregistration.md §2)."""
+    if not factor > 0:
+        raise ConfigurationError(f"demand scale must be > 0, got {factor}")
+    scaled = copy.deepcopy(dict(config))
+    sim = scaled.setdefault("simulation", {})
+    sim["scale"] = float(sim.get("scale", 1.0)) * float(factor)
+    return scaled
 
 
 def _minutes(hhmm: str) -> float:

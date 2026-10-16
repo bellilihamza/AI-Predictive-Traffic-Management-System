@@ -10,6 +10,9 @@ Usage:
     # 2x2 grid; predictive also with the ablation model (no neighbour features)
     python scripts/evaluate_days.py --network grid --split test \
         --controllers fixed_tuned fixed_coordinated adaptive predictive --compare-models random_forest_grid_local_v1
+    # explicit days (the split then only labels the folder), demand scaled x1.25 (demand stress)
+    python scripts/evaluate_days.py --split test --days 2026-04-06 --controllers adaptive predictive \
+        --sumo-seed 202 --demand-scale 1.25
 
 Days come from the prediction model's metadata (validation or test dates), so
 evaluation days are never days the model was fitted on. The demand of each day
@@ -36,6 +39,7 @@ from src.config import AppConfig, load_config  # noqa: E402
 from src.evaluation.metrics import parse_tripinfo, window_metrics  # noqa: E402
 from src.logging_config import setup_logging  # noqa: E402
 from src.prediction.registry import load_model, resolve_model_path  # noqa: E402
+from src.simulation.demand import load_demand_config, scaled_demand_config  # noqa: E402
 from src.simulation.history import day_seed, prepare_any_day  # noqa: E402
 from src.simulation.scenario_runner import load_predictor, run_simulation  # noqa: E402
 
@@ -92,7 +96,7 @@ def with_predictive(cfg: AppConfig, weight: float, horizon: int) -> AppConfig:
 
 def run_job(day_iso: str, controller: str, weight: float | None, horizon: int | None, model_id: str,
             demand_seed: int, sumo_seed_base: int, out_root: str, network: str = "single",
-            label_model: bool = False) -> dict:
+            label_model: bool = False, demand_scale: float = 1.0) -> dict:
     cfg = load_config().with_network(network)
     if weight is not None:
         cfg = with_predictive(cfg, weight, horizon)
@@ -100,7 +104,9 @@ def run_job(day_iso: str, controller: str, weight: float | None, horizon: int | 
     uses_model = controller in ("predictive", "rl_pred")
     label = variant_label(controller, weight, horizon, model_id if label_model and uses_model else None)
     run_dir = Path(out_root) / "runs" / day_iso
-    demand, spec = prepare_any_day(day, demand_seed, cfg, out_dir=run_dir / "demand")
+    # demand stress: the same day with every profile value scaled (nominal runs keep the default path)
+    demand_config = scaled_demand_config(load_demand_config(), demand_scale) if demand_scale != 1.0 else None
+    demand, spec = prepare_any_day(day, demand_seed, cfg, out_dir=run_dir / "demand", demand_config=demand_config)
     predictor = None
     if uses_model:
         predictor = ({i: load_predictor(cfg, model_id, i) for i in cfg.net.ids} if len(cfg.net.ids) > 1
@@ -115,7 +121,8 @@ def run_job(day_iso: str, controller: str, weight: float | None, horizon: int | 
     for r in result.minute_rows:
         r["sim_minute"] = int((r["timestamp"] - epoch).total_seconds() // 60)
     row = {"day": day_iso, "day_type": spec.day_type, "controller": label, "seed": seed,
-           "incidents": len(demand.incidents), **{k: result.metrics[k] for k in SUMMARY_METRICS},
+           "demand_scale": demand_scale, "incidents": len(demand.incidents),
+           **{k: result.metrics[k] for k in SUMMARY_METRICS},
            **{k: result.metrics[k] for k in SAFETY_METRICS}}
     for name, (start, end) in WINDOWS.items():
         s = (datetime.combine(day, start) - epoch).total_seconds()
@@ -207,7 +214,11 @@ def main() -> None:
     parser.add_argument("--demand-seed", type=int, default=2026, help="must match the history generation")
     parser.add_argument("--sumo-seed", type=int, default=101, help="differs from the history seed on purpose")
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--demand-scale", type=float, default=1.0,
+                        help="multiply every demand profile value (demand stress, docs/preregistration.md section 2)")
     args = parser.parse_args()
+    if not args.demand_scale > 0:
+        raise SystemExit(f"--demand-scale must be > 0, got {args.demand_scale}")
 
     setup_logging("WARNING")
     cfg = load_config().with_network(args.network)
@@ -235,7 +246,7 @@ def main() -> None:
     rows = []
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         futures = [pool.submit(run_job, d, c, w, h, m, args.demand_seed, args.sumo_seed, str(out), args.network,
-                               len(models) > 1) for d, c, w, h, m in jobs]
+                               len(models) > 1, args.demand_scale) for d, c, w, h, m in jobs]
         for i, fut in enumerate(as_completed(futures), 1):
             row = fut.result()
             rows.append(row)
@@ -247,7 +258,8 @@ def main() -> None:
     header = [f"# Day evaluation: {args.split} days {days[0]}..{days[-1]}", "",
               f"SYNTHETIC / SIMULATED. Network {args.network}. Prediction model(s) {', '.join(models)}. "
               f"SUMO seed base {args.sumo_seed}, "
-              f"demand seed {args.demand_seed}.", ""]
+              f"demand seed {args.demand_seed}"
+              + (f", demand scaled x{args.demand_scale:g}." if args.demand_scale != 1.0 else "."), ""]
     (out / "summary.md").write_text("\n".join(header) + summarise(runs) + "\n", encoding="utf-8")
     (out / "config.json").write_text(json.dumps({**vars(args), "days": days, "models": models}, indent=2),
                                      encoding="utf-8")
