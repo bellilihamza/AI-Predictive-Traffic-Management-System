@@ -10,6 +10,7 @@ marked ``signal_observed: false``.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -22,6 +23,7 @@ from src.errors import ConfigurationError, VideoReadError, VisionModelUnavailabl
 from src.traffic.state import Direction, IntersectionState, TrafficState
 from src.vision.aicity import MovementCounter
 from src.vision.camera import CameraConfig
+from src.vision.heldout_guard import HeldOutGuard, Release, load_guard
 from src.vision.lane_mapper import ZoneMapper
 from src.vision.tracker import Track, Tracker
 
@@ -37,10 +39,21 @@ def _cv2():
 
 
 class VideoReader:
-    """Frames of a video file with their time in seconds. Raises VideoReadError for unreadable files."""
+    """Frames of a video file with their time in seconds. Raises VideoReadError for unreadable files.
 
-    def __init__(self, path: Path, fps: float | None = None) -> None:
+    Held-out frames (``configs/heldout/guard.yaml``) are refused before anything is decoded
+    (``src/vision/heldout_guard.py``): ``heldout_labels`` is the frozen labels file of a released
+    held-out run; ``purpose="labelling"`` is the labelling tool. ``guard`` replaces the repository's
+    guard (tests).
+    """
+
+    def __init__(self, path: Path, fps: float | None = None, *, purpose: str = "processing",
+                 heldout_labels: Path | None = None, guard: HeldOutGuard | None = None) -> None:
         cv2 = _cv2()
+        self.purpose = purpose
+        self.heldout_labels = heldout_labels
+        self._guard = guard
+        self.release: Release | None = None
         self.path = Path(path)
         if not self.path.is_file():
             raise VideoReadError(f"Video not found: {self.path}")
@@ -55,13 +68,23 @@ class VideoReader:
         self.height = int(self._cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         self.decoded = 0
 
-    def frames(self, start: int = 0) -> Iterator[tuple[int, float, Any]]:
-        """(index, seconds, image) from frame ``start`` on. Earlier frames are decoded and dropped rather
-        than skipped by seeking, which can land on the wrong frame in compressed video."""
+    def close(self) -> None:
+        """Release the file without reading frames (a reader used only for its metadata)."""
+        self._cap.release()
+
+    def frames(self, start: int = 0, stop: int | None = None) -> Iterator[tuple[int, float, Any]]:
+        """(index, seconds, image) for frames ``start`` up to, not including, ``stop`` (default: the end).
+        Earlier frames are decoded and dropped rather than skipped by seeking, which can land on the wrong
+        frame in compressed video. No frame at or after ``stop`` is decoded."""
         try:
+            if stop is not None and stop <= start:
+                raise ValueError(f"stop ({stop}) must be after start ({start})")
+            # before any frame is decoded: refuse held-out frames (raises HeldOutAccessError)
+            guard = self._guard if self._guard is not None else load_guard()
+            self.release = guard.check(self.path, start, stop, self.heldout_labels, self.purpose)
             while self.decoded < start and self._cap.grab():
                 self.decoded += 1
-            while True:
+            while stop is None or self.decoded < stop:
                 ok, frame = self._cap.read()
                 if not ok:
                     break
@@ -73,6 +96,8 @@ class VideoReader:
             raise VideoReadError(f"No decodable frames in {self.path} (corrupted file?)")
         if self.decoded <= start:
             raise VideoReadError(f"{self.path} has {self.decoded} frames; cannot start at frame {start}")
+        if stop is not None and self.decoded >= stop:
+            return     # stopped on purpose, not a short video
         if self.reported_frames and self.decoded < 0.95 * self.reported_frames:
             logger.warning("Video ended early", extra={"video": str(self.path), "decoded": self.decoded,
                                                        "reported": self.reported_frames})
@@ -113,6 +138,20 @@ class ShadowSignal:
         return update
 
 
+def stop_frame(start: int, max_seconds: float | None, fps: float, stride: int = 1) -> int | None:
+    """Exclusive end frame of a run that stops after ``max_seconds`` from frame ``start`` (None: no end).
+
+    The run stops at the first state at least ``max_seconds`` after the start. States come once per
+    second, so that is the state of second K = ceil(max_seconds), produced by the first processed frame
+    at or after ``start + K * fps``, at most ``stride - 1`` frames later. Example: start 6900,
+    300 s, 10 fps, stride 1 -> 9901 (frames up to 9900).
+    """
+    if not max_seconds:
+        return None
+    whole_seconds = math.ceil(max_seconds - 1e-9)
+    return start + math.ceil(whole_seconds * fps - 1e-9) + max(1, stride)
+
+
 @dataclass
 class ProcessingStats:
     frames_decoded: int = 0
@@ -128,10 +167,16 @@ class VideoTrafficSource:
     def __init__(self, camera: CameraConfig, vision: VisionConfig, tracker: Tracker, shadow: ShadowSignal,
                  counter: MovementCounter | None = None,
                  on_frame: Callable[[int, float, Any, list[Track]], None] | None = None,
-                 start_frame: int = 0) -> None:
+                 start_frame: int = 0, max_seconds: float | None = None,
+                 heldout_labels: Path | None = None) -> None:
         if start_frame < 0:
             raise ConfigurationError(f"start_frame must be >= 0, got {start_frame}")
         self.start_frame = start_frame
+        # The source stops at the state max_seconds after the start, and its reader is bounded just past
+        # the frame that produces it (stop_frame), so the held-out guard knows where the run ends.
+        self.max_seconds = max_seconds or None
+        self.heldout_labels = heldout_labels
+        self.release: Release | None = None
         self.start_seconds = 0.0
         self.camera = camera
         self.cfg = vision
@@ -145,7 +190,7 @@ class VideoTrafficSource:
     def states(self) -> Iterator[TrafficState]:
         import time
 
-        reader = VideoReader(self.camera.video, self.camera.fps)
+        reader = VideoReader(self.camera.video, self.camera.fps, heldout_labels=self.heldout_labels)
         self.stats.fps_video = reader.fps
         self.tracker.reset()
         # Frame numbers and times stay those of the whole video; the shadow signal starts with the processed part.
@@ -153,10 +198,11 @@ class VideoTrafficSource:
         self.start_seconds = start / reader.fps
         self.shadow.reset(self.start_seconds)
         stride = max(1, self.cfg.frame_stride)
+        stop = stop_frame(start, self.max_seconds, reader.fps, stride)
         next_emit, frame_index = self.start_seconds + 1.0, start
         wall = time.perf_counter()
         try:
-            for frame_index, t, frame in reader.frames(start):
+            for frame_index, t, frame in reader.frames(start, stop):
                 self.stats.frames_decoded = frame_index + 1
                 if (frame_index - start) % stride:
                     continue
@@ -170,8 +216,13 @@ class VideoTrafficSource:
                     self.on_frame(frame_index, t, frame, tracks)
                 while t >= next_emit:
                     yield self._state(next_emit, frame_index)
+                    # stop at the state max_seconds after the start; the tolerance absorbs the rounding of
+                    # a start that is not a whole second (frame 9901 = 990.1 s), which used to add a state
+                    if self.max_seconds is not None and next_emit - self.start_seconds >= self.max_seconds - 1e-6:
+                        return
                     next_emit += 1.0
         finally:   # also when the consumer stops early (generator closed)
+            self.release = reader.release   # the held-out release this run used, if any
             if self.counter is not None:
                 self.counter.finish()
             self.stats.processing_seconds = time.perf_counter() - wall

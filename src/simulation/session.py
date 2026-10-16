@@ -127,6 +127,12 @@ class SimulationSession:
         self.predictions: list[dict[str, Any]] = []
         self.unfinished = 0
         self.blocked = 0
+        # SUMO's own safety counters (read-only; reading them does not change the simulation):
+        # vehicles teleported after being stuck (time-to-teleport), vehicles in a collision (SUMO's
+        # default checks: on lanes, not inside junctions) and vehicles braking harder than they can.
+        self.teleports = 0
+        self.colliding_vehicles = 0
+        self.emergency_stops = 0
         self.done = False
         self.client: SumoClient | None = None
         self.decorator = None   # sumo-gui display only (src/simulation/gui_view.py)
@@ -250,6 +256,10 @@ class SimulationSession:
         if self.adapter is None:
             raise RuntimeError("session not started")
         self.client.step()
+        sim = self.client.connection.simulation
+        self.teleports += sim.getStartingTeleportNumber()
+        self.colliding_vehicles += sim.getCollidingVehiclesNumber()
+        self.emergency_stops += sim.getEmergencyStoppingVehiclesNumber()
         if self.decorator is not None:
             self.decorator.step()
         duration = self.spec.duration

@@ -14,6 +14,12 @@ Usage:
     python scripts/process_video.py --camera aicity_cam_1 --device cuda
     # part of a video: 5 minutes from frame 6900 (frame numbers and times stay those of the whole video)
     python scripts/process_video.py --camera aicity21_cam_5 --start-frame 6900 --max-seconds 300
+    # the one released held-out run (docs/vision.md §6.8; release recorded in configs/heldout/guard.yaml)
+    python scripts/process_video.py --camera <held-out camera YAML> --start-frame 9901 --max-seconds 430 \
+        --heldout-labels <frozen labels CSV>
+
+Held-out frames (cam_5 frames 9901-17999) are refused before anything is decoded unless a release
+in configs/heldout/guard.yaml matches --heldout-labels; a run on such a video needs --max-seconds.
 
 Writes experiments/vision/<camera>-<timestamp>/ (git-ignored: derived from licensed video):
     states.jsonl        one TrafficState per second (source CAMERA)
@@ -43,14 +49,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.config import AppConfig, load_config, vision_overrides  # noqa: E402
-from src.errors import ConfigurationError  # noqa: E402
+from src.errors import ConfigurationError, HeldOutAccessError  # noqa: E402
 from src.logging_config import setup_logging  # noqa: E402
 from src.simulation.scenario_runner import build_controller  # noqa: E402
 from src.traffic.aggregation import MinuteAggregator  # noqa: E402
 from src.traffic.state import Direction  # noqa: E402
 from src.vision.aicity import MovementCounter, camera_movements, load_roi, write_counts, write_events  # noqa: E402
 from src.vision.camera import CameraConfig, load_camera  # noqa: E402
-from src.vision.video_processor import ShadowSignal, VideoReader, VideoTrafficSource  # noqa: E402
+from src.vision.heldout_guard import load_guard  # noqa: E402
+from src.vision.video_processor import ShadowSignal, VideoReader, VideoTrafficSource, stop_frame  # noqa: E402
 
 SHADOW_NOTE = "shadow control is advisory only: the real signal in the video was not observed or controlled"
 DIRECTION_BGR = {Direction.NORTH: (214, 120, 42), Direction.SOUTH: (52, 104, 235),
@@ -85,7 +92,7 @@ def reference_frame(camera: CameraConfig, out: Path, movements=None, image: Path
             raise SystemExit(f"Cannot read image {image}")
     else:
         reader = VideoReader(camera.video, camera.fps)
-        _, _, frame = next(reader.frames())
+        _, _, frame = next(reader.frames(0, 1))     # decodes frame 0 only
     draw_zones(frame, camera, movements)
     path = out / "reference.png"
     cv2.imwrite(str(path), frame)
@@ -134,6 +141,8 @@ def main() -> None:
                         help="process every n-th frame instead of vision.frame_stride")
     parser.add_argument("--device", default=None,
                         help="inference device instead of vision.device (cpu, cuda, 0, cuda:0, mps, ...)")
+    parser.add_argument("--heldout-labels", type=Path, default=None,
+                        help="frozen labels file of the released held-out run (configs/heldout/guard.yaml)")
     args = parser.parse_args()
     if args.start_frame < 0:
         raise SystemExit(f"--start-frame must be >= 0, got {args.start_frame}")
@@ -149,6 +158,15 @@ def main() -> None:
     camera = load_camera(args.camera, cfg.vision)
     movements = camera_movements(camera.aicity) or None
     roi = load_roi(camera.aicity.roi) if camera.aicity and camera.aicity.roi else None
+    if not (args.reference_frame or args.reference_image):
+        # Held-out guard before any output or decoding (the reader checks again when it starts).
+        probe = VideoReader(camera.video, camera.fps)      # opens the file for its frame rate only
+        probe.close()
+        stop = stop_frame(args.start_frame, args.max_seconds, probe.fps, cfg.vision.frame_stride)
+        try:
+            load_guard().check(camera.video, args.start_frame, stop, args.heldout_labels)
+        except HeldOutAccessError as exc:
+            raise SystemExit(f"Refused: {exc}") from exc
     run_id = f"CAM-{camera.name}-{datetime.now():%Y%m%d-%H%M%S}"
     out = cfg.paths.experiments_dir / "vision" / run_id
     out.mkdir(parents=True, exist_ok=True)
@@ -187,7 +205,8 @@ def main() -> None:
     else:
         on_frame = None
 
-    source = VideoTrafficSource(camera, cfg.vision, tracker, shadow, counter, on_frame, start_frame=args.start_frame)
+    source = VideoTrafficSource(camera, cfg.vision, tracker, shadow, counter, on_frame, start_frame=args.start_frame,
+                                max_seconds=args.max_seconds, heldout_labels=args.heldout_labels)
     aggregator = MinuteAggregator(camera.intersection_id)
     observed = {d.value for d in camera.observed}
     rows: list[dict] = []
@@ -238,6 +257,8 @@ def main() -> None:
         "unassigned_tracks": counter.unassigned if counter else None,
         "shadow_signal_changes": len(shadow.actions),
     }
+    if source.release is not None:   # the held-out run: which release allowed it
+        summary["heldout_release"] = dataclasses.asdict(source.release)
     if args.store:
         summary["database"] = store(cfg, run_id, camera, args.controller, rows, seconds, summary)
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")

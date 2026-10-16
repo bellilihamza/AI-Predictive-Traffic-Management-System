@@ -281,7 +281,16 @@ history, which differs slightly.)
 **In the controller** (grid, test week, `docs/experiments.md` §5.5): the predictive controller
 with the LSTM and with the random forest give the same results within day-to-day noise. Whole-day
 mean wait is 10.14 s against 10.21 s, a paired difference of −0.7 % (LSTM lower on 5 of 7 days,
-about 1.5 standard errors). The evening peak is −2.2 % (7/7 days), the morning peak +1.6 % (2/7).
+about 1.5 standard errors; 95 % interval −1.8 % … +0.4 %, equivalent within ±2 %). The evening
+peak is −2.2 % (7/7 days), the morning peak +1.6 % (2/7). Both are the predictive controller:
+plain adaptive control gave 10.17 s, and neither forecaster is distinguishable from it
+(`docs/evidence.md`).
+
+**Uncertainty of the skills.** No interval exists for the skill values above: per-row predictions
+of the candidates are not stored. The differences of 0.001–0.015 skill between the random forest,
+LSTM and GRU (and, on the grid, the historical average) are therefore not shown to exceed noise. On
+the single intersection the historical average is much further behind (test skill 0.947 against
+0.790), but no interval exists for that either (`docs/evidence.md` §3).
 
 **Reading.** On this synthetic demand, a recurrent model over the last 15 minutes learns nothing
 the engineered lags and calendar features do not already give the forest. This fits the

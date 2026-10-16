@@ -5,6 +5,8 @@ traci>=1.20
 sumolib>=1.20
 numpy>=1.26
 pandas>=2.1
+# Paired statistics (src/evaluation/paired.py); also installed by scikit-learn
+scipy>=1.11
 PyYAML>=6.0
 scikit-learn>=1.4
 SQLAlchemy>=2.0

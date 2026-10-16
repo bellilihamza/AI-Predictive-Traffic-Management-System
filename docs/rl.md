@@ -142,11 +142,13 @@ and stayed on a plateau of about 11.1 s.
 **Reading.**
 * **The shared multi-agent policy does not beat the adaptive controller.** It is +3.4 % on mean
   wait, worse on 6 of 7 days, with its largest losses on the quiet weekend days (Saturday +9.6 %, Sunday +11.1 %). It
-  is close on weekdays (Friday −1.3 %).
+  is close on weekdays (Friday −1.3 %). The 95 % paired interval is −0.0 % … +6.9 %, so "worse" is
+  borderline (`docs/evidence.md`).
 * That is the same picture as the single intersection (`rl` +5.2 %).
 * It is worse in the one incident window (+13.5 %) and has longer maximum queues.
-* It is the **fairest controller**: Jain 0.994, and the worst-served approach waits 6.5–7.0 %
-  less than under either predictive variant.
+* It has the **highest fairness** (Jain 0.994), though not distinguishable from adaptive (+0.1 %,
+  interval −0.4 % … +0.7 %). Its worst-served approach waits 6.5–7.0 % less than under either
+  predictive variant.
 * Learning from four junctions at once did not overcome the limits found in section 5.
 
 **Limitations.**

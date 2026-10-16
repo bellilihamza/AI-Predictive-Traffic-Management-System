@@ -46,7 +46,7 @@ video, and no result here comes from a real signal.
 * Policy `ppo_grid_v1`: one PPO policy shared by the 4 grid junctions; 1.2M junction steps, 50 min.
 * Held-out grid test week (7 days, same seeds as adaptive / predictive): **10.52 s mean wait
   against adaptive 10.17 s, +3.4 %**, lower on 1 of 7 days.
-* Fairest controller (Jain 0.994).
+* Highest Jain index (0.994), but not distinguishable from adaptive (`docs/evidence.md`).
 * One training seed and 7 test days: not statistically established (`docs/rl.md` §7,
   `docs/experiments.md` §5.6).
 
@@ -70,6 +70,11 @@ video, and no result here comes from a real signal.
   as on the single intersection).
 
 **Key commits.**
+* evidence ledger, paired statistics, safety audit and held-out guard (2026-10-16; this commit's
+  hash is filled in at the next commit);
+* `e95b730` sumo-gui display (real-world scheme, zoomed on the junctions);
+* `7b53681` held-out scope reduced to W01–W05 before any label existed;
+* `ec1cb87` API access control;
 * `d931b49` CI (GitHub Actions), pinned versions, tests independent of trained models;
 * `d63b16a` held-out validation set-up (frozen windows, blind labeller, window scorer);
 * `78d9131` final audit corrections to the docs;
@@ -98,12 +103,32 @@ video, and no result here comes from a real signal.
 * AIC21 data and videos.
 * YOLO weights.
 
+**Evidence ledger and paired statistics (2026-10-16).**
+* `docs/evidence.md` traces every documented number to its source run and says what may and may not
+  be claimed.
+* `python scripts/paired_stats.py` recomputes the documented comparisons from the committed
+  `runs.csv` files. It reproduces all 449 documented values, and adds 95 % paired intervals,
+  Wilcoxon / sign tests and verdicts against a ±2 % practical margin. Comparisons and documented
+  values: `configs/analysis/paired_comparisons.yaml`.
+* Headline: sensing beats fixed time (established). Predictive vs adaptive is **not established**:
+  single −2.1 %, CI −4.9 … +0.6 %; grid ±0.4 %.
+* Found on 2026-10-16:
+  * scenario runs start at Thursday 00:00, so predictive results in scenarios are confounded;
+  * the test week has been reused by 5 runs;
+  * cloud and local grid runs differ by 0.4 % on the same seeds.
+* Corrected: −2.2 % → −2.1 %, 76 → 77 unassigned, "25–35 %" → "20–35 %", wording that overstated
+  results (ledger §8).
+
 **Next step: held-out counting validation** (`docs/vision.md` §6.8), research only.
 * Done: 10 one-minute windows frozen; blind labelling tool `scripts/label_counts.py`; window scorer
   (`evaluate_counting.py --windows`); `events.csv` with both time stamps; `--device` for Colab.
 * Scope reduced before any label existed: **W01–W05 only** (`configs/heldout/aicity21_cam_5_windows_W01-W05.yaml`); W06–W10 stay reserved.
 * To do: label W01–W05 by hand (W03 twice if a second person is available), check agreement, freeze the labels, then **one** run
   over frames 9901–17 999 and score it both ways (`last_seen`; `roi_exit` without motorcycles).
+* Guarded since 2026-10-16: the pipeline refuses cam_5 frames 9901–17 999 before decoding them
+  (`configs/heldout/guard.yaml`, `src/vision/heldout_guard.py`). For the one run:
+  * add the frozen labels' sha256 as a release (`until_frame` 14 202) and commit it first;
+  * then run `process_video.py --start-frame 9901 --max-seconds 430 --heldout-labels <labels>`.
 * No held-out results exist yet.
 
 **Optional work left.**
@@ -223,7 +248,7 @@ each scored against the 96-vehicle ground truth, then documented the results:
 | `9a4a385` | cam_5 dawn / rain evaluated (no ground truth, §6.5); dawn `start_time` from its on-screen overlay, rain's time marked unknown. |
 | `61060c4` | `suppress_nested` in `tracker.py` (setting `vision.nested_box_suppression: 0.9`): a tracked box ≥ 90 % inside another is not passed on. cam_5 sample unchanged (82 / error 24, `counts.txt` identical), unassigned 23 → 21; east-zone inflation reduced only partly (§6.6). |
 | `71aaa80` | LSTM / GRU forecasters (`src/prediction/models/lstm.py`, `seq_*` history columns, candidates when PyTorch is installed). Single: random forest stays selected (val 0.779 vs LSTM 0.794 / GRU 0.795). Grid: LSTM selected (`lstm_grid_v1`, val 0.748 vs RF 0.754) but final test skill equal (0.7490 vs 0.7494). Closed loop on the grid test week: −0.7 % wait for LSTM vs RF, within noise (`docs/experiments.md` §5.5). |
-| `47edf13` | Multi-agent RL: `src/control/rl/grid_environment.py` (4 simulations × 4 junction agents in one VecEnv), `AlignedDecisionSchedule` + "may act now" flag, `marl` controller (one `RLController` per junction around one shared policy), `train --variant ppo_grid`; policy `models/rl/ppo_grid_v1` (1.2M junction steps, 50 min). Grid test week: +3.4 % wait vs adaptive (1/7 days lower), Jain 0.994 (fairest) (`docs/rl.md` §7, `docs/experiments.md` §5.6). |
+| `47edf13` | Multi-agent RL: `src/control/rl/grid_environment.py` (4 simulations × 4 junction agents in one VecEnv), `AlignedDecisionSchedule` + "may act now" flag, `marl` controller (one `RLController` per junction around one shared policy), `train --variant ppo_grid`; policy `models/rl/ppo_grid_v1` (1.2M junction steps, 50 min). Grid test week: +3.4 % wait vs adaptive (1/7 days lower), Jain 0.994 (highest; not distinguishable from adaptive, `docs/evidence.md`) (`docs/rl.md` §7, `docs/experiments.md` §5.6). |
 | `ac264c5` | `--start-frame` on `process_video.py` (frames before it decoded and dropped, not seeked; times stay the video's; the shadow signal starts there). cam_5 frames 6900–9900 (5 min, never used before, no ground truth): 300 counted, 25 % unassigned (sample 20 %), 60 / min (per minute 45–80), same movement pattern, east-zone arrivals 2.5× the east-leg counts; failure cases: east pole, far north queue (`docs/vision.md` §6.7). cam_5 sample unchanged (82 / error 24, `counts.txt` byte-identical). |
 | `4fbc6ce` | Milestone 4 closed as complete with limitations; `configs/networks/grid.yaml` no longer pins `random_forest_grid_v1` (no weights in git), so grid `predictive` works with the newest grid model; the Experiments page opens on the newest run that compares controllers; e2e checks `marl` is unavailable on the single intersection; final status section. Frontend lint / build OK, 5 of 5 Playwright passed. |
 | `78d9131` | Audit corrections to the handoff, spec, README and vision docs (hashes for placeholders, Playwright account, measured vision speed 4.4–12.2 frames/s, simplified-measure caveat). |
@@ -308,7 +333,8 @@ minutes): occlusion by trees and id switches.
 
 Last full run, locally (Windows 11, Python 3.12.10, system SUMO 1.27.1 plus `eclipse-sumo` /
 `libsumo` 1.28.0 wheels in `.venv`, ultralytics 8.4.174, torch 2.14.1 CPU, trained models present,
-AIC21 files present): **297 passed, 0 skipped**. With the AIC21 files missing, the data tests skip.
+AIC21 files present): **345 passed, 0 skipped** (2026-10-16: 344 in one run, plus the cam_5 sample
+counting test run on its own: 82 / 96, error 24, `counts.txt` unchanged). With the AIC21 files missing, the data tests skip.
 Frontend (local, 2026-10-10): `npm run lint` and `npm run build` exit 0; 5 of 5 Playwright tests
 passed (see "Final status"; Chromium via `CHROMIUM_PATH` where `npx playwright install` stalls).
 
@@ -377,7 +403,23 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 
 ## M. Files created / modified recently
 
-* sumo-gui display (latest commit): `src/simulation/gui_view.py` (new), `sumo/gui/view.xml` (new),
+* Evidence ledger and paired statistics (2026-10-16): `docs/evidence.md` (new),
+  `src/evaluation/paired.py` (new), `scripts/paired_stats.py` (new),
+  `configs/analysis/paired_comparisons.yaml` (new), `tests/unit/test_paired_stats.py` (new),
+  `requirements.txt` (`scipy` declared), corrections in `docs/{experiments,ai,rl,vision}.md`,
+  `README.md`, `PROJECT_SPEC.md`, this file.
+* Safety audit (2026-10-16): `src/evaluation/safety_audit.py`, `scripts/audit_safety.py`,
+  `tests/unit/test_safety_audit.py` (new); safety counters `teleports`, `colliding_vehicles`, `emergency_stops`
+  (`src/simulation/session.py`, `scenario_runner.py`) and `p95_waiting_time` (`src/evaluation/metrics.py`), written to
+  `runs.csv` by `scripts/evaluate_days.py`; tests in `tests/unit/test_evaluation.py`,
+  `tests/simulation/test_end_to_end.py`; results in `docs/evidence.md` §6a.
+* Held-out guard (2026-10-16): `configs/heldout/guard.yaml`, `src/vision/heldout_guard.py`,
+  `tests/unit/test_heldout_guard.py` (new); `src/errors.py` (`HeldOutAccessError`); `src/vision/video_processor.py`
+  (`VideoReader.frames(start, stop)`, the guard, `stop_frame`, the source stops at `max_seconds`);
+  `scripts/process_video.py` (`--heldout-labels`, refusal before any output); `scripts/trace_movement_lines.py`
+  and `src/vision/labelling.py` (bounded reads; the labeller is exempt); `tests/integration/test_vision_video.py`;
+  `docs/vision.md` §5, §6.8, §7.
+* sumo-gui display (`e95b730`): `src/simulation/gui_view.py` (new), `sumo/gui/view.xml` (new),
   `src/simulation/session.py` (GUI runs only), `tests/unit/test_gui_view.py` (new), `README.md`, this file.
 * API access control (`ec1cb87`): `backend/app/security.py` (new), `backend/app/main.py`, `backend/app/api/routes.py`,
   `src/config.py` / `configs/default.yaml` (`dashboard.api_token_env`, `protect_reads`), `backend/tests/test_auth.py`
@@ -591,7 +633,7 @@ Measured: 4.4–12.2 processed frames/s for `yolo11n` + ByteTrack on the real 12
 
 | Step | Counted (96) | Error (sum of per-movement/class errors) | Segment RMSE | Unassigned |
 |---|---:|---:|---:|---:|
-| Handoff state | 28 | 92 (95.8 %) | 1.73 | 76 |
+| Handoff state | 28 | 92 (95.8 %) | 1.73 | 77 (was given as 76; run folder says 77) |
 | Along-track assignment (`b576bb1`) | 78 | 32 (33.3 %) | 0.76 | 27 |
 | + re-traced lines (`7bf6d69`) | **82** | **24 (25.0 %)** | **0.59** | 23 |
 
@@ -706,7 +748,7 @@ python scripts/generate_history.py --network grid --weeks 5 --workers 4
 python -m src.prediction.train --network grid
 
 # 4. tests
-python -m pytest -q                                   # last local run: 297 passed (AIC21 files present)
+python -m pytest -q                                   # last local run: 345 passed (AIC21 files present)
 python -m pytest -q -m "not sumo"                     # quick run without SUMO
 python -m pytest -q tests/unit/test_vision.py tests/integration/test_aicity21_data.py -rs
 
@@ -813,7 +855,7 @@ repository's configured author, without a Claude co-author line.
    feature/ai-traffic-prediction, in sync with origin.
 2. Verify the environment (.venv, requirements, sumo --version, trained models present or
    regenerate them as in section P) and the AIC21 files under datasets/external/aicity2021/.
-3. Run python -m pytest -q and report the exact result (last: 297 passed).
+3. Run python -m pytest -q and report the exact result (last: 345 passed).
 4. Re-run the cam_5 sample once (process_video.py --camera aicity21_cam_5_sample, then
    evaluate_counting.py) and confirm it still gives 82 counted, error 24, before changing anything.
 5. All milestones are complete (see "Final status"). Do optional work only when the user asks

@@ -44,6 +44,7 @@ def test_parse_tripinfo_and_metrics(tmp_path):
     assert m["avg_wait_west"] == 0
     assert m["throughput_per_hour"] == 2  # trip b finished after the demand period
     assert m["avg_waiting_time"] == pytest.approx(10)
+    assert m["max_waiting_time"] == 20 and m["p95_waiting_time"] == pytest.approx(19)   # waits 0, 10, 20
     assert m["avg_travel_time"] == pytest.approx(50)
     assert m["avg_stops"] == pytest.approx(1)
     assert m["avg_co2_g"] == pytest.approx(90)

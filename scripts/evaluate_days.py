@@ -43,6 +43,8 @@ WINDOWS = {"am_peak": (time(7, 0), time(9, 30)), "pm_peak": (time(16, 0), time(1
 INCIDENT_AFTER_S = 900  # also count 15 minutes after an incident ends
 SUMMARY_METRICS = ["avg_waiting_time", "avg_queue_length", "max_queue_length", "avg_travel_time", "avg_stops",
                    "throughput_per_hour", "avg_co2_g", "fairness_jain_wait", "worst_direction_avg_wait"]
+# Per-run safety counters, written to runs.csv (not to the summary tables); see docs/evidence.md.
+SAFETY_METRICS = ["max_waiting_time", "p95_waiting_time", "teleports", "colliding_vehicles", "emergency_stops"]
 
 
 def variant_label(controller: str, weight: float | None, horizon: int | None, model: str | None = None) -> str:
@@ -113,7 +115,8 @@ def run_job(day_iso: str, controller: str, weight: float | None, horizon: int | 
     for r in result.minute_rows:
         r["sim_minute"] = int((r["timestamp"] - epoch).total_seconds() // 60)
     row = {"day": day_iso, "day_type": spec.day_type, "controller": label, "seed": seed,
-           "incidents": len(demand.incidents), **{k: result.metrics[k] for k in SUMMARY_METRICS}}
+           "incidents": len(demand.incidents), **{k: result.metrics[k] for k in SUMMARY_METRICS},
+           **{k: result.metrics[k] for k in SAFETY_METRICS}}
     for name, (start, end) in WINDOWS.items():
         s = (datetime.combine(day, start) - epoch).total_seconds()
         e = (datetime.combine(day, end) - epoch).total_seconds()

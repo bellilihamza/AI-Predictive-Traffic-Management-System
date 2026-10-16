@@ -32,5 +32,9 @@ class VisionModelUnavailableError(TrafficSystemError):
     """The vision extras (ultralytics) or the YOLO weights are not available."""
 
 
+class HeldOutAccessError(TrafficSystemError):
+    """A read would decode held-out video frames outside the held-out protocol (configs/heldout/guard.yaml)."""
+
+
 class VideoReadError(TrafficSystemError):
     """A video file is missing, unreadable or corrupted."""

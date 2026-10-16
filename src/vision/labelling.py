@@ -51,9 +51,8 @@ class FrameStore:
         from src.vision.video_processor import VideoReader
 
         try:
-            for index, _, image in VideoReader(self.video).frames(self.first):
-                if index >= self.last:
-                    break
+            # the labelling tool is how people label held-out frames: exempt from the held-out guard
+            for index, _, image in VideoReader(self.video, purpose="labelling").frames(self.first, self.last):
                 ok, buf = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, self.quality])
                 if ok:
                     self.frames[index] = buf.tobytes()

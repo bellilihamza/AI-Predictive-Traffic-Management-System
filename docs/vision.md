@@ -99,8 +99,8 @@ python scripts/evaluate_counting.py experiments/vision/CAM-aicity_cam_1-<timesta
 python scripts/process_video.py --camera aicity_cam_1 --model yolo11s.pt --frame-stride 2
 # part of a video: 5 minutes from frame 6900 (frame numbers and times stay those of the whole video)
 python scripts/process_video.py --camera aicity21_cam_5 --start-frame 6900 --max-seconds 300 --annotate
-# on a GPU (e.g. Colab) instead of vision.device
-python scripts/process_video.py --camera aicity21_cam_5 --device cuda
+# on a GPU (e.g. Colab) instead of vision.device (cam_5 needs an end before its held-out frames)
+python scripts/process_video.py --camera aicity21_cam_5 --max-seconds 300 --device cuda
 # held-out validation (section 6.8): label windows blind, then score them window by window
 python scripts/label_counts.py serve --camera aicity21_cam_5 --windows configs/heldout/aicity21_cam_5_windows_W01-W05.yaml --annotator A --out <outside-repo>/cam_5_heldout_A.csv
 python scripts/evaluate_counting.py <run> --windows configs/heldout/aicity21_cam_5_windows_W01-W05.yaml --labels <labels.csv> --event roi_exit --exclude-motorcycles
@@ -115,6 +115,22 @@ Outputs go to `experiments/vision/<run>/` (git-ignored, derived from licensed vi
 
 `--start-frame N` decodes and drops the first N frames (about 440 frames/s; seeking is not used,
 because it can land on the wrong frame in compressed video), and the shadow signal starts there.
+
+**Held-out guard** (`src/vision/heldout_guard.py`, `configs/heldout/guard.yaml`, since 2026-10-16):
+* every `VideoReader` asks the guard before it decodes a frame; cam_5 frames 9901–17 999 (the
+  held-out test, section 6.8) are refused;
+* `cam_5.mp4` is recognised by name or exact size, so copies are covered;
+* a cam_5 run therefore needs `--max-seconds` ending before frame 9901 (e.g. `--start-frame 6900
+  --max-seconds 300` reads up to 9900), and `trace_movement_lines.py --frames` must end there too;
+* the one held-out run passes `--heldout-labels <frozen labels>`, whose sha256 must be released in
+  `guard.yaml` (committed before the run); its `summary.json` records the release;
+* the labelling tool is exempt;
+* a run is refused before its output folder is created.
+
+`--max-seconds S` now stops the source itself at the state S seconds after the start. Before, a start
+frame that is not a whole second (e.g. frame 9901 = 990.1 s) let one extra state through by rounding.
+No documented run is affected: all started at whole seconds, and the cam_5 sample still gives a
+byte-identical `counts.txt` (82 / 96, error 24).
 
 Speed: on the real 1280×960 AI City video, `yolo11n` + ByteTrack runs at 4.4–12.2 processed frames
 per second on an Intel i5-1135G7 laptop CPU (4 cores), depending on machine load: sometimes above the
@@ -164,13 +180,18 @@ south = lower-left. The fisheye image is not undistorted, so speeds are rough.
 Real video, `yolo11n` + ByteTrack at frame stride 1, Intel i5-1135G7 CPU. "Error" is the sum over
 movements and classes of |predicted − truth|, our simplified measure, not the official score. The
 1-minute sample is the only labelled clip, so it is both the development and the test clip: the
-numbers are evidence, not a held-out result. No threshold was tuned on it.
+numbers are evidence, not a held-out result. No threshold was tuned on it, but each change below
+was kept or dropped by its score on this minute, so the score is optimistic (`docs/evidence.md` §5).
 
 | Step | Counted (truth 96) | Error | Relative | Segment RMSE | Unassigned tracks |
 |---|---:|---:|---:|---:|---:|
-| First run: endpoint-distance assignment, screenshot arrows | 28 | 92 | 95.8 % | 1.73 | 76 |
+| First run: endpoint-distance assignment, screenshot arrows | 28 | 92 | 95.8 % | 1.73 | 77 |
 | Arrow-along-track assignment (section 4) | 78 | 32 | 33.3 % | 0.76 | 27 |
 | + movement lines re-traced from tracked vehicles | **82** | **24** | **25.0 %** | **0.59** | 23 |
+
+Runs: `CAM-aicity21_cam_5_sample-20261008-155052`, `-185407` and `-194919` in `experiments/vision/`
+(local only). The first run's unassigned count was given as 76 until 2026-10-16; its run folder
+(and the repeat `-162951`) says 77.
 
 The first run failed for one reason: the arrows only cover where each movement starts, while
 vehicles are tracked across the whole junction. So a track's end lay 300–380 px from the arrow
@@ -561,8 +582,17 @@ Labels are made by people. AI-made labels would turn the test into one model che
 another, with errors partly shared with the pipeline (small far vehicles, occlusions), so they are
 not used as ground truth.
 
-**Status:** windows, tool and scorer are ready; **labels for W01–W05 do not exist yet**, so there
-are no held-out results.
+**Guarded since 2026-10-16** (section 5, "Held-out guard"):
+* frames 9901–17 999 can no longer be decoded by the pipeline by accident;
+* the one run needs the frozen labels released in `configs/heldout/guard.yaml`:
+  * labels sha256;
+  * windows file;
+  * `until_frame` 14 202, for `--start-frame 9901 --max-seconds 430` (W05 ends at 14 100);
+* the release is committed before the run, and W06–W10 frames stay undecoded;
+* the labelling tool is exempt.
+
+**Status:** windows, tool, scorer and guard are ready; **labels for W01–W05 do not exist yet**, so
+there are no held-out results.
 
 ## 7. Tests
 
@@ -589,7 +619,15 @@ are no held-out results.
   aggregation), frame stride, a start frame (times stay the video's, the stride counts from it, the
   shadow signal starts there; out-of-range or negative start frames refused), unreadable videos and
   missing weights raise, real YOLO detects the bus in
-  the ultralytics sample photo, and ByteTrack keeps one id for it across a moving clip.
+  the ultralytics sample photo, and ByteTrack keeps one id for it across a moving clip. Held-out
+  guard on a clip protected from frame 20: a bounded read never decodes frame 20, a refused read
+  decodes nothing, the labelling purpose is exempt; `--max-seconds` gives the same states and frames
+  with and without the reader bound (also from a start that is not a whole second);
+  `process_video.py` refuses a protected video before creating its run folder.
+* `tests/unit/test_heldout_guard.py` (no video decoded): cam_5 protected from frame 9901; reads up to
+  9900 allowed, the rest, unbounded reads and unreleased labels refused; copies matched by size; a
+  release opens frames up to its `until_frame` only; guard file validation (never fails open); the
+  real cam_5 recognised without opening it; `stop_frame` reproduces the documented runs (9901, 2401).
 * `tests/unit/test_heldout.py`: the frozen cam_5 windows; invalid window files; labels round trip
   (also readable by `read_counts`); ROI-exit and unassigned trajectories in `events.csv`; window
   scores computed by hand; matching gates; uncovered windows, stray and flagged labels;

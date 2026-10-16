@@ -80,6 +80,17 @@ def _mean(values: list[float]) -> float:
     return sum(values) / len(values) if values else 0.0
 
 
+def _quantile(values: list[float], q: float) -> float:
+    """Quantile with linear interpolation between ranks (numpy's default); 0 for no values."""
+    if not values:
+        return 0.0
+    xs = sorted(values)
+    pos = (len(xs) - 1) * q
+    lo = int(pos)
+    hi = min(lo + 1, len(xs) - 1)
+    return xs[lo] + (xs[hi] - xs[lo]) * (pos - lo)
+
+
 def trip_metrics(trips: list[TripRecord], approaches: Mapping[str, str], duration_s: float) -> dict[str, float | None]:
     """Aggregate trip-level metrics, including per-direction waits and fairness.
 
@@ -106,6 +117,7 @@ def trip_metrics(trips: list[TripRecord], approaches: Mapping[str, str], duratio
         "throughput_per_hour": in_period * 3600.0 / duration_s if duration_s > 0 else 0.0,
         "avg_waiting_time": _mean([t.waiting_time for t in trips]),
         "max_waiting_time": max((t.waiting_time for t in trips), default=0.0),
+        "p95_waiting_time": _quantile([t.waiting_time for t in trips], 0.95),
         "avg_travel_time": _mean([t.duration for t in trips]),
         "avg_time_loss": _mean([t.time_loss for t in trips]),
         "avg_stops": _mean([float(t.waiting_count) for t in trips]),

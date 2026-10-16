@@ -1,0 +1,23 @@
+# Held-out video guard (src/vision/heldout_guard.py, docs/vision.md §6.8).
+#
+# VideoReader refuses, before decoding anything, to read a protected video beyond its open part:
+# frames after the frozen windows file's guard_after_frame (cam_5: frames 9901-17999) stay
+# undecoded. A video counts as protected when its file name OR its exact size matches, so a renamed
+# copy or a copy on Google Drive is protected too. The labelling tool (scripts/label_counts.py) is
+# the protocol's way to look at held-out frames and is exempt.
+#
+# Releasing ONE held-out run, only after the labels are frozen:
+#   1. freeze the labels file (outside the repository) and compute its sha256;
+#   2. add a release below (labels_sha256, the windows file, until_frame) and commit it BEFORE the run;
+#   3. run process_video.py with --heldout-labels <labels file> and a --max-seconds that keeps the
+#      run inside until_frame (exclusive). The run's summary.json records the release.
+# until_frame for W01-W05 from frame 9901: 9901 + 430 s x 10 fps + 1 = 14202 (W05 ends at 14100).
+#
+# This guards against accidents, not against someone editing this file: the commit history shows
+# when a release was added.
+
+protected:
+  - windows: aicity21_cam_5_windows.yaml   # frozen; its video, frames and guard_after_frame are used
+    bytes: 427687886                        # size of the original Dataset_A/cam_5.mp4
+
+releases: []

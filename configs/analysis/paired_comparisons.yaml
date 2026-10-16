@@ -1,0 +1,643 @@
+# Paired comparisons behind the documented control results (scripts/paired_stats.py,
+# src/evaluation/paired.py, docs/evidence.md).
+#
+# Pre-specified on 2026-10-16, before the intervals below were computed by the script:
+# * decision interval: 95 % paired t-interval of the mean difference (candidate - baseline);
+# * smallest effect of practical interest: +-2 % of the baseline mean, for both practical
+#   significance and equivalence;
+# * bootstrap (10 000 resamples of whole pairing units, seed 20261016, percentile) only as a check;
+# * Wilcoxon signed-rank and sign tests reported, zero differences dropped.
+#
+# "documented" values are copied from the docs as quoted strings; their decimals set the tolerance
+# of the reproduction check (half a unit of the last digit). Relative values are
+# mean(difference) / mean(baseline), as in every summary.md. "lower" = days (or seeds) on which the
+# candidate is lower than the baseline.
+#
+# All runs are SYNTHETIC / SIMULATED (SUMO). No comparison here runs a simulation.
+
+settings:
+  confidence: 0.95
+  margin: 0.02
+  resamples: 10000
+  seed: 20261016
+
+comparisons:
+
+  # --- single intersection, test week 2026-03-30..04-05 (cloud run, random_forest_v1) -----------
+
+  - id: single-test-predictive-vs-adaptive
+    title: "Single intersection, test week: predictive (w 0.25, h 5) vs adaptive"
+    doc: docs/experiments.md §3.2, docs/rl.md §5
+    runs: experiments/day_evaluation/20261007-135433-test/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)"}
+    metrics:
+      # relative_pct: the docs said -2.2 % (from the rounded means 6.30 / 6.44); exactly -2.14 %, as
+      # summary.md and docs/rl.md give it. Corrected in docs/experiments.md on 2026-10-16.
+      avg_waiting_time: {baseline: "6.44", candidate: "6.30", difference: "-0.14", relative_pct: "-2.1", lower: "5/7"}
+      avg_queue_length: {baseline: "2.57", candidate: "2.50", difference: "-0.06", relative_pct: "-2.5", lower: "6/7"}
+      max_queue_length: {baseline: "21.3", candidate: "22.6", difference: "+1.3", lower: "3/7"}
+      worst_direction_avg_wait: {baseline: "7.18", candidate: "7.66", difference: "+0.48", lower: "2/7"}
+      avg_travel_time: {baseline: "59.70", candidate: "59.22"}
+      avg_stops: {baseline: "0.81", candidate: "0.77"}
+      fairness_jain_wait: {baseline: "0.99", candidate: "0.98"}
+      am_peak_avg_waiting_time: {baseline: "7.28", candidate: "7.38", difference: "+0.10", lower: "4/7"}
+      pm_peak_avg_waiting_time: {baseline: "8.54", candidate: "8.23", difference: "-0.31", lower: "5/7"}
+      incident_avg_waiting_time: {baseline: "14.07", candidate: "11.81", difference: "-2.26", relative_pct: "-16.1", lower: "3/3"}
+      incident_max_queue: {baseline: "20.7", candidate: "16.7"}
+
+  - id: single-test-adaptive-vs-fixed-tuned
+    title: "Single intersection, test week: adaptive vs fixed_tuned (hourly Webster)"
+    doc: docs/experiments.md §3.2-3.3
+    runs: experiments/day_evaluation/20261007-135433-test/runs.csv
+    pair_by: [day]
+    baseline: {controller: fixed_tuned}
+    candidate: {controller: adaptive}
+    metrics:
+      avg_waiting_time: {baseline: "10.67", candidate: "6.44", relative_pct: "-40"}
+      avg_queue_length: {baseline: "4.37", candidate: "2.57"}
+      max_queue_length: {baseline: "32.9", candidate: "21.3"}
+      avg_travel_time: {baseline: "65.96", candidate: "59.70"}
+      worst_direction_avg_wait: {baseline: "15.46", candidate: "7.18"}
+
+  - id: single-test-adaptive-vs-fixed
+    title: "Single intersection, test week: adaptive vs fixed (30/30)"
+    doc: docs/experiments.md §3.2
+    runs: experiments/day_evaluation/20261007-135433-test/runs.csv
+    pair_by: [day]
+    baseline: {controller: fixed}
+    candidate: {controller: adaptive}
+    metrics:
+      avg_waiting_time: {baseline: "19.63", candidate: "6.44"}
+      avg_travel_time: {baseline: "76.21", candidate: "59.70"}
+
+  - id: single-test-rl-vs-adaptive
+    title: "Single intersection, test week: rl (ppo_v2) vs adaptive"
+    doc: docs/experiments.md §4.1, docs/rl.md §5
+    runs: experiments/day_evaluation/20261007-170357-test/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: rl}
+    metrics:
+      avg_waiting_time: {baseline: "6.44", candidate: "6.77", relative_pct: "+5.2", lower: "2/7"}
+      worst_direction_avg_wait: {candidate: "9.29", relative_pct: "+29.4"}
+      pm_peak_avg_waiting_time: {candidate: "8.00", relative_pct: "-6.3"}
+      incident_avg_waiting_time: {candidate: "24.57", relative_pct: "+74.6", lower: "0/3"}
+
+  - id: single-test-rl-pred-vs-adaptive
+    title: "Single intersection, test week: rl_pred (ppo_pred_v1) vs adaptive"
+    doc: docs/experiments.md §4.1, docs/rl.md §5
+    runs: experiments/day_evaluation/20261007-170357-test/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: rl_pred}
+    metrics:
+      avg_waiting_time: {candidate: "6.62", relative_pct: "+2.8", lower: "2/7"}
+      worst_direction_avg_wait: {candidate: "8.74", relative_pct: "+21.7"}
+      pm_peak_avg_waiting_time: {candidate: "7.94", relative_pct: "-7.1"}
+      incident_avg_waiting_time: {candidate: "23.25", relative_pct: "+65.2", lower: "1/3"}
+
+  - id: single-test-predictive-vs-fixed-tuned
+    title: "Single intersection, test week: predictive vs fixed_tuned"
+    doc: docs/experiments.md §3.3 ("both sensing controllers clearly beat both fixed-time plans")
+    runs: experiments/day_evaluation/20261007-135433-test/runs.csv
+    pair_by: [day]
+    baseline: {controller: fixed_tuned}
+    candidate: {controller: "predictive(w=0.25,h=5)"}
+    metrics:
+      avg_waiting_time: {baseline: "10.67", candidate: "6.30"}
+
+  - id: single-test-rl-vs-predictive
+    title: "Single intersection, test week: rl and rl_pred vs predictive"
+    doc: docs/experiments.md §4.2 ("clearly behind the hand-designed predictive controller")
+    runs: experiments/day_evaluation/20261007-170357-test/runs.csv
+    pair_by: [day]
+    expand: controller
+    groups: [rl, rl_pred]
+    baseline: {controller: "predictive(w=0.25,h=5)"}
+    candidate: {}
+    metrics: [avg_waiting_time, worst_direction_avg_wait]
+
+  - id: single-repro-adaptive-two-cloud-runs
+    title: "Reproducibility: adaptive, same days and seeds, two cloud runs (07 Oct, 13:54 and 17:03)"
+    doc: docs/evidence.md (new)
+    runs: experiments/day_evaluation/20261007-135433-test/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {runs: experiments/day_evaluation/20261007-170357-test/runs.csv, controller: adaptive}
+    metrics: [avg_waiting_time]
+
+  # --- single intersection, validation week 2026-03-23..29 (weight tuning) -------------------------
+
+  - id: single-val-weight-0-h5-vs-adaptive
+    title: "Validation week: predictive with weight 0 (h 5) vs adaptive (implementation check)"
+    doc: docs/experiments.md §3.1
+    runs: experiments/day_evaluation/20261007-133053-val/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0,h=5)"}
+    metrics:
+      avg_waiting_time: {baseline: "7.64", candidate: "7.64", difference: "0.00"}
+
+  - id: single-val-weight-0-h15-vs-adaptive
+    title: "Validation week: predictive with weight 0 (h 15) vs adaptive (implementation check)"
+    doc: docs/experiments.md §3.1
+    runs: experiments/day_evaluation/20261007-133053-val/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0,h=15)"}
+    metrics:
+      avg_waiting_time: {candidate: "7.64", difference: "0.00"}
+
+  - id: single-val-selected-vs-adaptive
+    title: "Validation week: selected predictive (w 0.25, h 5) vs adaptive (the tuning data)"
+    doc: docs/experiments.md §3.1
+    runs: experiments/day_evaluation/20261007-133053-val/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)"}
+    notes: >-
+      These are the days the weight was selected on, with random_forest_v1 fitted on train + this
+      validation week. Not an independent result.
+    metrics:
+      avg_waiting_time: {baseline: "7.64", candidate: "7.36"}
+
+  # --- single intersection, synthetic scenarios (3 seeds each) -------------------------------------
+
+  - id: single-scenarios-adaptive-vs-fixed
+    title: "Single intersection, scenarios (TraCI run): adaptive vs fixed (30/30)"
+    doc: docs/experiments.md §1
+    runs: experiments/comparison/20261007-124347/runs.csv
+    pair_by: [seed]
+    expand: scenario
+    baseline: {controller: fixed}
+    candidate: {controller: adaptive}
+    metrics: [avg_waiting_time, avg_travel_time]
+    documented:
+      normal:
+        avg_waiting_time: {baseline: "9.26", candidate: "3.99", relative_pct: "-56.9"}
+        avg_travel_time: {baseline: "60.57", candidate: "55.29", relative_pct: "-8.7"}
+      morning_peak:
+        avg_waiting_time: {baseline: "11.06", candidate: "6.24", relative_pct: "-43.6"}
+        avg_travel_time: {baseline: "64.24", candidate: "59.49", relative_pct: "-7.4"}
+      evening_peak:
+        avg_waiting_time: {baseline: "85.09", candidate: "12.99", relative_pct: "-84.7"}
+        avg_travel_time: {baseline: "169.09", candidate: "69.42", relative_pct: "-58.9"}
+      weekend:
+        avg_waiting_time: {baseline: "9.09", candidate: "3.23", relative_pct: "-64.5"}
+        avg_travel_time: {baseline: "59.99", candidate: "53.66", relative_pct: "-10.5"}
+      abnormal:
+        avg_waiting_time: {baseline: "9.82", candidate: "5.14", relative_pct: "-47.6"}
+        avg_travel_time: {baseline: "61.75", candidate: "57.59", relative_pct: "-6.7"}
+      asymmetric:
+        avg_waiting_time: {baseline: "10.42", candidate: "4.96", relative_pct: "-52.4"}
+        avg_travel_time: {baseline: "63.45", candidate: "57.61", relative_pct: "-9.2"}
+
+  - id: single-scenarios-adaptive-vs-fixed-tuned
+    title: "Single intersection, scenarios (libsumo run): adaptive vs fixed_tuned (Webster)"
+    doc: docs/experiments.md §2
+    runs: experiments/comparison/20261007-131523/runs.csv
+    pair_by: [seed]
+    expand: scenario
+    baseline: {controller: fixed_tuned}
+    candidate: {controller: adaptive}
+    metrics: [avg_waiting_time, max_queue_length, avg_travel_time]
+    documented:
+      normal:
+        avg_waiting_time: {baseline: "5.54", candidate: "3.99", relative_pct: "-28.0"}
+        max_queue_length: {baseline: "5.3", candidate: "4.7"}
+      morning_peak:
+        avg_waiting_time: {baseline: "8.25", candidate: "6.24", relative_pct: "-24.4"}
+        max_queue_length: {baseline: "15.3", candidate: "13.3"}
+      evening_peak:
+        avg_waiting_time: {baseline: "17.88", candidate: "12.99", relative_pct: "-27.3"}
+        max_queue_length: {baseline: "21.3", candidate: "16.3"}
+      weekend:
+        avg_waiting_time: {baseline: "5.76", candidate: "3.23", relative_pct: "-43.9"}
+        max_queue_length: {baseline: "3.7", candidate: "2.7"}
+      abnormal:
+        avg_waiting_time: {baseline: "5.76", candidate: "5.14", relative_pct: "-10.7"}
+        max_queue_length: {baseline: "9.3", candidate: "14.0"}
+        avg_travel_time: {relative_pct: "+0.2"}
+      asymmetric:
+        avg_waiting_time: {baseline: "5.10", candidate: "4.96", relative_pct: "-2.8"}
+        max_queue_length: {baseline: "8.7", candidate: "13.3"}
+        avg_travel_time: {relative_pct: "+1.3"}
+
+  # --- 2x2 grid, test week (cloud run, random_forest_grid_v1 / _local_v1) ---------------------------
+
+  - id: grid-test-cloud-vs-adaptive
+    title: "Grid, test week (cloud run): every controller vs adaptive"
+    doc: docs/experiments.md §5.2
+    runs: experiments/day_evaluation/20261007-185805-grid-test/runs.csv
+    pair_by: [day]
+    expand: controller
+    groups: [fixed_tuned, fixed_coordinated, "predictive(w=0.25,h=5)[random_forest_grid_v1]",
+             "predictive(w=0.25,h=5)[random_forest_grid_local_v1]"]
+    baseline: {runs: experiments/day_evaluation/20261007-185805-grid-test/runs.csv, controller: adaptive}
+    candidate: {}
+    metrics: [avg_waiting_time, avg_queue_length, max_queue_length, avg_travel_time, am_peak_avg_waiting_time,
+              pm_peak_avg_waiting_time, worst_direction_avg_wait, fairness_jain_wait]
+    documented:
+      fixed_tuned:
+        avg_waiting_time: {baseline: "10.13", candidate: "14.35", relative_pct: "+41.8", lower: "0/7"}
+        avg_travel_time: {baseline: "92.59", candidate: "97.15"}
+        am_peak_avg_waiting_time: {relative_pct: "+54.3"}
+        pm_peak_avg_waiting_time: {relative_pct: "+28.5"}
+        worst_direction_avg_wait: {relative_pct: "+70.1"}
+      fixed_coordinated:
+        avg_waiting_time: {candidate: "13.89", relative_pct: "+37.2", lower: "0/7"}
+        am_peak_avg_waiting_time: {relative_pct: "+51.4"}
+        pm_peak_avg_waiting_time: {relative_pct: "+25.4"}
+        worst_direction_avg_wait: {relative_pct: "+60.3"}
+      "predictive(w=0.25,h=5)[random_forest_grid_v1]":
+        avg_waiting_time: {candidate: "10.16", relative_pct: "+0.3", lower: "4/7"}
+        am_peak_avg_waiting_time: {relative_pct: "-3.4", lower: "5/7"}
+        pm_peak_avg_waiting_time: {relative_pct: "-2.5", lower: "5/7"}
+        worst_direction_avg_wait: {relative_pct: "+13.2", lower: "0/7"}
+      "predictive(w=0.25,h=5)[random_forest_grid_local_v1]":
+        avg_waiting_time: {candidate: "10.17", relative_pct: "+0.4", lower: "3/7"}
+        am_peak_avg_waiting_time: {relative_pct: "-3.0", lower: "5/7"}
+        pm_peak_avg_waiting_time: {relative_pct: "-1.9", lower: "4/7"}
+        worst_direction_avg_wait: {relative_pct: "+13.8", lower: "0/7"}
+
+  - id: grid-test-coordinated-vs-tuned
+    title: "Grid, test week (cloud run): fixed_coordinated vs fixed_tuned"
+    doc: docs/experiments.md §5.4 ("only 3 % over whole days")
+    runs: experiments/day_evaluation/20261007-185805-grid-test/runs.csv
+    pair_by: [day]
+    baseline: {controller: fixed_tuned}
+    candidate: {controller: fixed_coordinated}
+    metrics:
+      avg_waiting_time: {relative_pct: "-3"}
+      max_queue_length: {}
+
+  - id: grid-test-neighbours-vs-no-neighbours
+    title: "Grid, test week (cloud run): predictive with vs without neighbour features"
+    doc: docs/experiments.md §5.2
+    runs: experiments/day_evaluation/20261007-185805-grid-test/runs.csv
+    pair_by: [day]
+    baseline: {controller: "predictive(w=0.25,h=5)[random_forest_grid_local_v1]"}
+    candidate: {controller: "predictive(w=0.25,h=5)[random_forest_grid_v1]"}
+    metrics: [avg_waiting_time, max_queue_length]
+
+  # --- 2x2 grid, test week (local runs: LSTM / random forest v2, MARL) ------------------------------
+
+  - id: grid-test-lstm-vs-adaptive
+    title: "Grid, test week (local run): predictive + LSTM vs adaptive"
+    doc: docs/experiments.md §5.5, docs/ai.md §10
+    runs: experiments/day_evaluation/20261009-221003-grid-test/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)[lstm_grid_v1]"}
+    metrics:
+      avg_waiting_time: {baseline: "10.17", candidate: "10.14"}
+      avg_queue_length: {baseline: "5.26", candidate: "5.23"}
+      avg_travel_time: {baseline: "92.66", candidate: "92.20"}
+      am_peak_avg_waiting_time: {baseline: "11.57", candidate: "11.32"}
+      pm_peak_avg_waiting_time: {baseline: "11.58", candidate: "11.16"}
+      worst_direction_avg_wait: {baseline: "11.33", candidate: "12.60"}
+
+  - id: grid-test-rf-v2-vs-adaptive
+    title: "Grid, test week (local run): predictive + random forest v2 vs adaptive"
+    doc: docs/experiments.md §5.5, docs/rl.md §7
+    runs: experiments/day_evaluation/20261009-221003-grid-test/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)[random_forest_grid_v2]"}
+    metrics:
+      avg_waiting_time: {candidate: "10.21", relative_pct: "+0.4"}
+      avg_travel_time: {candidate: "92.29"}
+      worst_direction_avg_wait: {candidate: "12.67"}
+
+  - id: grid-test-lstm-vs-rf
+    title: "Grid, test week (local run): predictive + LSTM vs predictive + random forest v2"
+    doc: docs/experiments.md §5.5, docs/ai.md §10
+    runs: experiments/day_evaluation/20261009-221003-grid-test/runs.csv
+    pair_by: [day]
+    baseline: {controller: "predictive(w=0.25,h=5)[random_forest_grid_v2]"}
+    candidate: {controller: "predictive(w=0.25,h=5)[lstm_grid_v1]"}
+    metrics:
+      avg_waiting_time: {difference: "-0.07", relative_pct: "-0.7", lower: "5/7", sd: "0.13"}
+      avg_queue_length: {difference: "-0.03", relative_pct: "-0.7", lower: "5/7", sd: "0.07"}
+      avg_travel_time: {difference: "-0.08", relative_pct: "-0.1", lower: "5/7", sd: "0.18"}
+      am_peak_avg_waiting_time: {difference: "+0.18", relative_pct: "+1.6", lower: "2/7", sd: "0.37"}
+      pm_peak_avg_waiting_time: {difference: "-0.25", relative_pct: "-2.2", lower: "7/7", sd: "0.17"}
+      worst_direction_avg_wait: {difference: "-0.07", relative_pct: "-0.5", lower: "4/7", sd: "0.27"}
+
+  - id: grid-test-marl-vs-adaptive
+    title: "Grid, test week (local runs): marl (ppo_grid_v1) vs adaptive"
+    doc: docs/experiments.md §5.6, docs/rl.md §7
+    runs: experiments/day_evaluation/20261010-014635-grid-test/runs.csv
+    pair_by: [day]
+    baseline: {runs: experiments/day_evaluation/20261009-221003-grid-test/runs.csv, controller: adaptive}
+    candidate: {controller: marl}
+    metrics:
+      avg_waiting_time: {baseline: "10.17", candidate: "10.52", difference: "+0.35", relative_pct: "+3.4", lower: "1/7"}
+      am_peak_avg_waiting_time: {relative_pct: "+1.9"}
+      pm_peak_avg_waiting_time: {relative_pct: "-0.2"}
+      worst_direction_avg_wait: {relative_pct: "+4.0"}
+      max_queue_length: {baseline: "15.6", candidate: "17.6", relative_pct: "+12.8"}
+      fairness_jain_wait: {baseline: "0.992", candidate: "0.994"}
+
+  - id: grid-test-marl-vs-rf
+    title: "Grid, test week (local runs): marl vs predictive + random forest v2"
+    doc: docs/experiments.md §5.6
+    runs: experiments/day_evaluation/20261010-014635-grid-test/runs.csv
+    pair_by: [day]
+    baseline: {runs: experiments/day_evaluation/20261009-221003-grid-test/runs.csv,
+               controller: "predictive(w=0.25,h=5)[random_forest_grid_v2]"}
+    candidate: {controller: marl}
+    metrics:
+      avg_waiting_time: {difference: "+0.31", relative_pct: "+3.0", lower: "1/7"}
+      am_peak_avg_waiting_time: {relative_pct: "+5.8"}
+      pm_peak_avg_waiting_time: {relative_pct: "+1.4"}
+      worst_direction_avg_wait: {relative_pct: "-7.0", lower: "6/7"}
+      max_queue_length: {relative_pct: "+19.4"}
+
+  - id: grid-test-marl-vs-lstm
+    title: "Grid, test week (local runs): marl vs predictive + LSTM"
+    doc: docs/experiments.md §5.6
+    runs: experiments/day_evaluation/20261010-014635-grid-test/runs.csv
+    pair_by: [day]
+    baseline: {runs: experiments/day_evaluation/20261009-221003-grid-test/runs.csv,
+               controller: "predictive(w=0.25,h=5)[lstm_grid_v1]"}
+    candidate: {controller: marl}
+    metrics:
+      avg_waiting_time: {difference: "+0.38", relative_pct: "+3.7", lower: "0/7"}
+      am_peak_avg_waiting_time: {relative_pct: "+4.1"}
+      pm_peak_avg_waiting_time: {relative_pct: "+3.6"}
+      worst_direction_avg_wait: {relative_pct: "-6.5", lower: "6/7"}
+      max_queue_length: {relative_pct: "+12.8"}
+
+  - id: grid-repro-adaptive-local-vs-cloud
+    title: "Reproducibility: grid adaptive, same days and seeds, local run (9 Oct) vs cloud run (7 Oct)"
+    doc: docs/evidence.md (new)
+    runs: experiments/day_evaluation/20261007-185805-grid-test/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {runs: experiments/day_evaluation/20261009-221003-grid-test/runs.csv, controller: adaptive}
+    notes: >-
+      Same code path, days, demand seed 2026 and SUMO seed base 101; different machine and SUMO
+      build (cloud SUMO 1.27; local headless runs libsumo 1.28). The cause of the difference is not
+      verified.
+    metrics: [avg_waiting_time, avg_travel_time, max_queue_length]
+
+  # --- 2x2 grid, scenarios (3 seeds each) ----------------------------------------------------------
+
+  - id: grid-scenarios-vs-fixed-tuned
+    title: "Grid, scenarios: adaptive and fixed_coordinated vs fixed_tuned"
+    doc: docs/experiments.md §5.1
+    runs: experiments/comparison/20261007-193056-grid/runs.csv
+    pair_by: [scenario, seed]
+    expand: controller
+    groups: [adaptive, fixed_coordinated]
+    baseline: {runs: experiments/comparison/20261007-193056-grid/runs.csv, controller: fixed_tuned}
+    candidate: {}
+    metrics: [avg_waiting_time]
+
+  - id: grid-scenarios-by-scenario
+    title: "Grid, scenarios: adaptive vs fixed_tuned per scenario"
+    doc: docs/experiments.md §5.1
+    runs: experiments/comparison/20261007-193056-grid/runs.csv
+    pair_by: [seed]
+    expand: scenario
+    baseline: {controller: fixed_tuned}
+    candidate: {controller: adaptive}
+    metrics: [avg_waiting_time]
+    documented:
+      grid_normal: {avg_waiting_time: {baseline: "14.29", candidate: "9.34"}}
+      grid_peak: {avg_waiting_time: {baseline: "15.92", candidate: "11.85"}}
+      grid_corridor_surge: {avg_waiting_time: {baseline: "16.33", candidate: "11.16"}}
+
+  - id: grid-scenarios-sensing-vs-fixed
+    title: "Grid, scenarios: adaptive and predictive vs each fixed plan, per scenario"
+    doc: docs/experiments.md §5.1 ("sensing controllers ... better than both fixed plans")
+    runs: experiments/comparison/20261007-193056-grid/runs.csv
+    pair_by: [scenario, seed]
+    expand: controller
+    groups: [adaptive, predictive]
+    baseline: {controller: fixed_coordinated}
+    candidate: {}
+    notes: >-
+      Pooled over the three scenarios (9 scenario-seeds); per scenario see the next two entries.
+      Predictive in scenario runs: see the scenario-clock note below.
+    metrics: [avg_waiting_time]
+
+  - id: grid-scenarios-by-scenario-vs-coordinated
+    title: "Grid, scenarios: adaptive vs fixed_coordinated per scenario"
+    doc: docs/experiments.md §5.1
+    runs: experiments/comparison/20261007-193056-grid/runs.csv
+    pair_by: [seed]
+    expand: scenario
+    baseline: {controller: fixed_coordinated}
+    candidate: {controller: adaptive}
+    metrics: [avg_waiting_time]
+    documented:
+      grid_normal: {avg_waiting_time: {baseline: "12.02", candidate: "9.34"}}
+      grid_peak: {avg_waiting_time: {baseline: "14.85", candidate: "11.85"}}
+      grid_corridor_surge: {avg_waiting_time: {baseline: "15.35", candidate: "11.16"}}
+
+  - id: grid-scenarios-coordinated-vs-tuned
+    title: "Grid, scenarios: fixed_coordinated vs fixed_tuned per scenario"
+    doc: docs/experiments.md §5.1 ("coordination lowers the waiting time ... by 6-16 %")
+    runs: experiments/comparison/20261007-193056-grid/runs.csv
+    pair_by: [seed]
+    expand: scenario
+    baseline: {controller: fixed_tuned}
+    candidate: {controller: fixed_coordinated}
+    metrics: [avg_waiting_time]
+
+  - id: grid-scenarios-predictive-vs-adaptive
+    title: "Grid, scenarios: predictive vs adaptive per scenario (scenario clock: see note)"
+    doc: docs/experiments.md §5.1
+    runs: experiments/comparison/20261007-193056-grid/runs.csv
+    pair_by: [seed]
+    expand: scenario
+    baseline: {controller: adaptive}
+    candidate: {controller: predictive}
+    notes: >-
+      Scenario runs start the clock at Thursday 2026-01-01 00:00 (SIM_EPOCH), so the forecaster's
+      calendar features describe midnight, outside its 06:00-22:00 training range, whatever the
+      scenario's demand. Predictive results from scenario runs are confounded by this.
+    metrics: [avg_waiting_time]
+    documented:
+      grid_normal: {avg_waiting_time: {candidate: "9.41"}}
+      grid_peak: {avg_waiting_time: {candidate: "11.69"}}
+      grid_corridor_surge: {avg_waiting_time: {candidate: "10.83"}}
+
+  # --- emergency priority, 5 paired seeds per experiment (priority on vs off) ------------------------
+
+  - id: emergency-no-vehicle
+    title: "Emergency A (no emergency vehicle): priority layer on vs off"
+    doc: docs/experiments.md §6.1-6.2
+    runs: experiments/emergency/20261007-235240/runs.csv
+    pair_by: [seed]
+    expand: controller
+    baseline: {experiment: A, priority: "False"}
+    candidate: {experiment: A, priority: "True"}
+    metrics: [avg_waiting_time, win_avg_waiting_time]
+    documented:
+      predictive:
+        avg_waiting_time: {baseline: "4.12", candidate: "4.12", difference: "0.00"}
+        win_avg_waiting_time: {baseline: "4.32", candidate: "4.32"}
+
+  - id: emergency-predictive-priority
+    title: "Emergency B-J, predictive: priority on vs off"
+    doc: docs/experiments.md §6.1
+    runs: experiments/emergency/20261007-235240/runs.csv
+    pair_by: [seed]
+    expand: experiment
+    groups: [B, C, D, E, F, G, H, I, J]
+    baseline: {controller: predictive, priority: "False"}
+    candidate: {controller: predictive, priority: "True"}
+    notes: >-
+      Scenario clock (see grid-scenarios-predictive-vs-adaptive): the predictive controller's
+      forecasts are confounded in absolute terms; on and off share the same confound.
+    metrics: [ev_avg_travel_time, ev_avg_delay, ev_junction_stops, avg_waiting_time, win_avg_waiting_time]
+    documented:
+      B:
+        ev_avg_travel_time: {baseline: "44.6", candidate: "37.8"}
+        ev_avg_delay: {baseline: "8.5", candidate: "1.4"}
+        ev_junction_stops: {baseline: "0.8", candidate: "0.0"}
+        avg_waiting_time: {baseline: "4.04", candidate: "4.00", relative_pct: "-1.0"}
+        win_avg_waiting_time: {baseline: "4.28", candidate: "4.40", relative_pct: "+2.8"}
+      C:
+        ev_avg_travel_time: {baseline: "55.0", candidate: "42.2"}
+        ev_avg_delay: {baseline: "15.9", candidate: "3.1"}
+        ev_junction_stops: {baseline: "1.0", candidate: "0.2"}
+        avg_waiting_time: {baseline: "6.26", candidate: "6.45", relative_pct: "+3.1"}
+        win_avg_waiting_time: {baseline: "6.12", candidate: "6.84", relative_pct: "+11.8"}
+      D:
+        ev_avg_travel_time: {baseline: "52.2", candidate: "46.8"}
+        ev_avg_delay: {baseline: "16.1", candidate: "10.6"}
+        ev_junction_stops: {baseline: "1.0", candidate: "0.6"}
+        avg_waiting_time: {baseline: "11.33", candidate: "11.42", relative_pct: "+0.8"}
+        win_avg_waiting_time: {baseline: "11.66", candidate: "10.81", relative_pct: "-7.3"}
+      E:
+        ev_avg_travel_time: {baseline: "50.0", candidate: "37.2"}
+        ev_avg_delay: {baseline: "14.1", candidate: "1.1"}
+        ev_junction_stops: {baseline: "0.8", candidate: "0.0"}
+        avg_waiting_time: {baseline: "38.05", candidate: "37.78", relative_pct: "-0.7"}
+        win_avg_waiting_time: {baseline: "35.79", candidate: "32.78", relative_pct: "-8.4"}
+      F:
+        ev_avg_travel_time: {baseline: "49.3", candidate: "43.8"}
+        ev_avg_delay: {baseline: "11.7", candidate: "6.0"}
+        ev_junction_stops: {baseline: "1.6", candidate: "1.0"}
+        avg_waiting_time: {baseline: "4.12", candidate: "3.97", relative_pct: "-3.8"}
+        win_avg_waiting_time: {baseline: "4.49", candidate: "4.38", relative_pct: "-2.3"}
+      G:
+        ev_avg_travel_time: {baseline: "95.4", candidate: "79.2"}
+        ev_avg_delay: {baseline: "23.6", candidate: "7.3"}
+        ev_junction_stops: {baseline: "1.4", candidate: "0.0"}
+        avg_waiting_time: {baseline: "9.55", candidate: "9.71", relative_pct: "+1.6"}
+        win_avg_waiting_time: {baseline: "9.54", candidate: "10.03", relative_pct: "+5.2"}
+      H:
+        ev_avg_travel_time: {baseline: "41.4", candidate: "37.0"}
+        ev_avg_delay: {baseline: "5.3", candidate: "0.7"}
+        ev_junction_stops: {baseline: "0.4", candidate: "0.0"}
+        avg_waiting_time: {baseline: "6.15", candidate: "6.19", relative_pct: "+0.6"}
+        win_avg_waiting_time: {baseline: "5.98", candidate: "6.24", relative_pct: "+4.4"}
+      I:
+        ev_avg_travel_time: {baseline: "57.0", candidate: "40.2"}
+        ev_avg_delay: {baseline: "20.9", candidate: "3.8"}
+        ev_junction_stops: {baseline: "1.2", candidate: "0.0"}
+        avg_waiting_time: {baseline: "10.37", candidate: "11.15", relative_pct: "+7.6", lower: "0/5"}
+        win_avg_waiting_time: {baseline: "10.81", candidate: "11.89", relative_pct: "+10.0"}
+      J:
+        ev_avg_travel_time: {baseline: "84.2", candidate: "75.1"}
+        ev_avg_delay: {baseline: "21.1", candidate: "12.0"}
+        ev_junction_stops: {baseline: "2.8", candidate: "1.2"}
+        avg_waiting_time: {baseline: "9.55", candidate: "9.72", relative_pct: "+1.8"}
+        win_avg_waiting_time: {baseline: "9.44", candidate: "10.23", relative_pct: "+8.4"}
+
+  - id: emergency-adaptive-priority
+    title: "Emergency B-J, adaptive: priority on vs off"
+    doc: docs/experiments.md §6.1 (second table)
+    runs: experiments/emergency/20261007-235240/runs.csv
+    pair_by: [seed]
+    expand: experiment
+    groups: [B, C, D, E, F, G, H, I, J]
+    baseline: {controller: adaptive, priority: "False"}
+    candidate: {controller: adaptive, priority: "True"}
+    metrics: [ev_avg_travel_time, ev_junction_stops, avg_waiting_time]
+    documented:
+      B:
+        ev_avg_travel_time: {baseline: "45.4", candidate: "37.0"}
+        ev_junction_stops: {baseline: "0.6", candidate: "0.0"}
+        avg_waiting_time: {relative_pct: "+0.4"}
+      C:
+        ev_avg_travel_time: {baseline: "59.4", candidate: "42.2"}
+        ev_junction_stops: {baseline: "1.2", candidate: "0.2"}
+        avg_waiting_time: {relative_pct: "+0.4"}
+      D:
+        ev_avg_travel_time: {baseline: "62.2", candidate: "50.0"}
+        ev_junction_stops: {baseline: "1.8", candidate: "1.0"}
+        avg_waiting_time: {relative_pct: "-0.9"}
+      E:
+        ev_avg_travel_time: {baseline: "48.4", candidate: "40.6"}
+        ev_junction_stops: {baseline: "0.6", candidate: "0.4"}
+        avg_waiting_time: {relative_pct: "+1.2"}
+      F:
+        ev_avg_travel_time: {baseline: "44.4", candidate: "42.9"}
+        ev_junction_stops: {baseline: "1.0", candidate: "1.0"}
+        avg_waiting_time: {relative_pct: "+1.5"}
+      G:
+        ev_avg_travel_time: {baseline: "105.8", candidate: "79.0"}
+        ev_junction_stops: {baseline: "1.8", candidate: "0.0"}
+        avg_waiting_time: {relative_pct: "+0.6"}
+      I:
+        ev_avg_travel_time: {baseline: "55.6", candidate: "39.6"}
+        ev_junction_stops: {baseline: "1.2", candidate: "0.0"}
+        avg_waiting_time: {relative_pct: "+2.0"}
+
+  - id: emergency-rl-priority
+    title: "Emergency, rl (ppo_v2): priority on vs off (single-intersection experiments)"
+    doc: docs/experiments.md §6.1 (second table)
+    runs: experiments/emergency/20261007-235240/runs.csv
+    pair_by: [seed]
+    expand: experiment
+    groups: [B, C, D, E, F, H, I]
+    baseline: {controller: rl, priority: "False"}
+    candidate: {controller: rl, priority: "True"}
+    metrics: [ev_avg_travel_time, ev_junction_stops, avg_waiting_time]
+    documented:
+      B:
+        ev_avg_travel_time: {baseline: "42.2", candidate: "37.0"}
+        ev_junction_stops: {baseline: "0.4", candidate: "0.0"}
+        avg_waiting_time: {relative_pct: "+1.6"}
+      C:
+        ev_avg_travel_time: {baseline: "61.6", candidate: "43.6"}
+        ev_junction_stops: {baseline: "1.4", candidate: "0.2"}
+        avg_waiting_time: {relative_pct: "-1.2"}
+      D:
+        ev_avg_travel_time: {baseline: "59.8", candidate: "45.2"}
+        ev_junction_stops: {baseline: "1.2", candidate: "0.6"}
+        avg_waiting_time: {relative_pct: "+4.9"}
+      E:
+        ev_avg_travel_time: {baseline: "52.6", candidate: "38.8"}
+        ev_junction_stops: {baseline: "1.2", candidate: "0.2"}
+        avg_waiting_time: {relative_pct: "+3.3"}
+      F:
+        ev_avg_travel_time: {baseline: "44.1", candidate: "43.5"}
+        ev_junction_stops: {baseline: "1.0", candidate: "1.0"}
+        avg_waiting_time: {relative_pct: "+0.0"}
+      I:
+        ev_avg_travel_time: {baseline: "46.8", candidate: "40.8"}
+        ev_junction_stops: {baseline: "1.0", candidate: "0.0"}
+        avg_waiting_time: {relative_pct: "+5.7"}
+
+  - id: emergency-off-predictive-vs-adaptive
+    title: "Emergency A-J, priority off: predictive vs adaptive (scenario clock: see note)"
+    doc: docs/evidence.md (new)
+    runs: experiments/emergency/20261007-235240/runs.csv
+    pair_by: [seed]
+    expand: experiment
+    baseline: {controller: adaptive, priority: "False"}
+    candidate: {controller: predictive, priority: "False"}
+    notes: >-
+      Not a documented claim. Shown because scenario runs start at Thursday 00:00 (SIM_EPOCH): the
+      predictive controller is confounded here, so these rows must not be read as evidence for or
+      against prediction.
+    metrics: [avg_waiting_time]

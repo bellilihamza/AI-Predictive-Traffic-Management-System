@@ -8,10 +8,11 @@ import pytest
 from src.config import VisionConfig, load_config
 from src.control.adaptive import AdaptiveController
 from src.control.safety import validate_sequence
-from src.errors import ConfigurationError, VideoReadError, VisionModelUnavailableError
+from src.errors import ConfigurationError, HeldOutAccessError, VideoReadError, VisionModelUnavailableError
 from src.traffic.aggregation import MinuteAggregator
 from src.traffic.state import Direction, SignalPhase
 from src.vision.camera import parse_camera
+from src.vision.heldout_guard import HeldOutGuard, ProtectedVideo
 from src.vision.tracker import Track
 from src.vision.video_processor import ShadowSignal, VideoReader, VideoTrafficSource
 
@@ -148,6 +149,68 @@ def test_start_frame_out_of_range(tmp_path):
         list(VideoTrafficSource(camera, VisionConfig(), BlobTracker(), adaptive_shadow(), start_frame=20).states())
     with pytest.raises(ConfigurationError):
         VideoTrafficSource(camera, VisionConfig(), BlobTracker(), adaptive_shadow(), start_frame=-1)
+
+
+def test_reader_never_decodes_past_stop_or_protected_frames(tmp_path):
+    """Held-out guard (configs/heldout/guard.yaml): here the synthetic clip is protected from frame 20."""
+    video = tmp_path / "synthetic.avi"
+    write_video(video, seconds=4)                                       # 40 frames
+    guard = HeldOutGuard((ProtectedVideo("synthetic.avi", 1, 40, 20, "test windows"),))
+    reader = VideoReader(video, guard=guard)
+    assert [i for i, _, _ in reader.frames(0, 20)] == list(range(20))
+    assert reader.decoded == 20                                         # frame 20 was never decoded
+    for start, stop in ((0, None), (15, 25), (20, 30)):
+        reader = VideoReader(video, guard=guard)
+        with pytest.raises(HeldOutAccessError):
+            next(reader.frames(start, stop))
+        assert reader.decoded == 0                                      # refused before decoding anything
+    assert len(list(VideoReader(video, purpose="labelling", guard=guard).frames(15, 25))) == 10
+    with pytest.raises(ValueError):
+        next(VideoReader(video).frames(10, 10))
+
+
+@pytest.mark.parametrize("start, stride", [(0, 1), (33, 1), (33, 2)])
+def test_max_seconds_bound_changes_no_output(tmp_path, start, stride):
+    """The source stops at the state 30 s after the start, and its reader bound (stop_frame) lies past
+    the last frame that state needs: same states, same frames decoded as a consumer stopping itself."""
+    video = tmp_path / "synthetic.avi"
+    write_video(video, seconds=40)
+    camera = parse_camera({**CAMERA, "video": str(video)}, "synthetic")
+
+    def run(max_seconds):
+        source = VideoTrafficSource(camera, VisionConfig(frame_stride=stride), BlobTracker(), adaptive_shadow(),
+                                    start_frame=start, max_seconds=max_seconds)
+        states, out = source.states(), []
+        for state in states:
+            out.append(state.to_dict())
+            if state.sim_time - source.start_seconds >= 30 - 1e-6:
+                break
+        states.close()
+        return out, source.stats.frames_decoded
+
+    unbounded, bounded = run(None), run(30)
+    assert bounded == unbounded and len(bounded[0]) == 30     # also from frame 33 = 3.3 s: exactly 30 states
+
+
+def test_process_video_refuses_a_protected_video_before_writing_anything(tmp_path):
+    import subprocess
+    import sys
+
+    import yaml
+
+    from src.config import PROJECT_ROOT
+
+    clip = tmp_path / "synthetic.avi"
+    write_video(clip, seconds=2)
+    video = clip.rename(tmp_path / "cam_5.mp4")                         # protected by its name
+    camera = tmp_path / "camera.yaml"
+    camera.write_text(yaml.safe_dump({**CAMERA, "video": str(video)}), encoding="utf-8")
+    runs = PROJECT_ROOT / "experiments" / "vision"
+    before = set(runs.iterdir()) if runs.is_dir() else set()
+    done = subprocess.run([sys.executable, str(PROJECT_ROOT / "scripts" / "process_video.py"), "--camera", str(camera)],
+                          capture_output=True, text=True, cwd=PROJECT_ROOT)
+    assert done.returncode != 0 and "Refused" in done.stderr and "held out" in done.stderr
+    assert (set(runs.iterdir()) if runs.is_dir() else set()) == before  # no run folder was created
 
 
 def test_unreadable_videos_raise(tmp_path):

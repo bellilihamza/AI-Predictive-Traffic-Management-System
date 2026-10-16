@@ -44,11 +44,10 @@ def run_tracker(camera, vision, first: int, last: int) -> list[list]:
     tracker = YoloTracker(vision)
     tracker.reset()
     rows = []
-    for index, _, frame in VideoReader(camera.video, camera.fps).frames():
+    # bounded read: frames at or after `last` are never decoded (held-out guard, configs/heldout/guard.yaml)
+    for index, _, frame in VideoReader(camera.video, camera.fps).frames(0, last):
         if index < first:
             continue
-        if index >= last:
-            break
         rows.extend([index, t.id, t.cls, [round(v, 1) for v in t.bbox], round(t.conf, 3)] for t in tracker.update(frame))
     return rows
 
@@ -68,7 +67,7 @@ def draw(camera, frame_index: int, seeds, lines, path: Path) -> None:
     import cv2
     import numpy as np
 
-    _, _, frame = next(f for f in VideoReader(camera.video, camera.fps).frames() if f[0] >= frame_index)
+    _, _, frame = next(VideoReader(camera.video, camera.fps).frames(frame_index, frame_index + 1))
     for colour, group in (((0, 0, 255), seeds), ((255, 255, 0), lines)):
         for movement, line in group.items():
             pts = np.array(line, dtype=np.int32)

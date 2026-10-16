@@ -26,6 +26,10 @@ def test_closed_loop_run(controller, tmp_path):
     assert m["avg_waiting_time"] >= 0
     assert m["unfinished_vehicles"] == 0
     assert 0 < m["fairness_jain_wait"] <= 1
+    # SUMO's safety counters are recorded (docs/evidence.md); light demand: nothing stuck or colliding
+    assert m["teleports"] == 0 and m["colliding_vehicles"] == 0
+    assert isinstance(m["emergency_stops"], int) and m["emergency_stops"] >= 0
+    assert 0 <= m["p95_waiting_time"] <= m["max_waiting_time"]
 
     record = json.loads((out / "metrics.json").read_text())
     assert record["controller"] == controller and record["seed"] == 3

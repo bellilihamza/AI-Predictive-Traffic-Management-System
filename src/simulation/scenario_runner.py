@@ -304,6 +304,9 @@ def run_simulation(
         **trip_metrics(normal_trips, trip_groups(cfg), duration),   # normal traffic only
         "unfinished_vehicles": unfinished,
         "blocked_after_period": blocked,
+        "teleports": session.teleports,
+        "colliding_vehicles": session.colliding_vehicles,
+        "emergency_stops": session.emergency_stops,
         "simulated_seconds": end_time,
         "signal_changes": len(actions),
         "green_phases": sum(1 for a in actions if a["phase"].endswith("GREEN")),

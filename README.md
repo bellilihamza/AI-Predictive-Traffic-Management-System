@@ -84,7 +84,8 @@ Milestone 2 adds:
 * **libsumo backend**: ~20× faster headless simulations with identical results.
 
 Results in short (synthetic test week): both sensing controllers beat both fixed-time plans
-clearly; prediction improves on reactive control by only ~2 % average wait, at a small cost in
+clearly; prediction lowers the average wait by only ~2 % against reactive control, which is not
+statistically established (95 % paired interval −4.9 % … +0.6 % over 7 days), at a small cost in
 fairness. See [`docs/experiments.md`](docs/experiments.md) for all numbers and caveats,
 [`docs/ai.md`](docs/ai.md) for the data and models, and [`docs/architecture.md`](docs/architecture.md)
 for the design.
@@ -116,7 +117,8 @@ ByteTrack → hand-drawn approach zones → the same `TrafficState` (source `CAM
 Challenge-style vehicle counting per movement. The real signal in a video is not observed, so a
 controller runs in advisory *shadow mode* on the camera stream. Two AI City 2021 Track 1 cameras
 are configured (`configs/cameras/aicity21_*.yaml`). On the real cam_5 1-minute ground-truth sample
-it counts 82 of 96 vehicles, with a 25.0 % per-movement error, on a laptop CPU at 5–10 frames/s; trucks
+it counts 82 of 96 vehicles, with a 25.0 % per-movement error, on a laptop CPU at about 4–12 frames/s
+depending on machine load; trucks
 and some lanes are still missed. See [`docs/vision.md`](docs/vision.md) §6 for the results and failure cases.
 
 **Emergency priority (milestone 6)**: ambulances, fire trucks and police vehicles get a proactive
@@ -169,5 +171,7 @@ docs/               architecture, setup, ai, rl, experiments, api, vision, emerg
 
 All traffic data in this repository is **synthetic / simulated** (SUMO).
 Results are produced by the scripts in this repository; none are invented.
+[`docs/evidence.md`](docs/evidence.md) traces every documented number to its source run, with paired
+confidence intervals (`python scripts/paired_stats.py`), and lists what must not be claimed.
 SUMO is a simulation and does not perfectly represent real traffic; this is an
 experimental research system and must not control real traffic lights.

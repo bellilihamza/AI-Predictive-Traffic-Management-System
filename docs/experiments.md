@@ -119,9 +119,10 @@ Observations:
 * Tuning the fixed plan removes most of the apparent advantage seen in section 1
   (evening_peak: −85 % vs untuned, −27 % vs tuned). **`fixed_tuned` is the baseline used from now on.**
 * In `asymmetric` and `abnormal` the adaptive controller is roughly on par with the tuned plan on
-  average wait, slightly worse on travel time (+1.3 %, +0.2 %) and clearly **worse on maximum queue**
-  (13.3 vs 8.7 and 14.0 vs 9.3 vehicles). Reacting only to the current state lets the dominant
-  approach's queue grow before switching.
+  average wait, slightly worse on travel time (+1.3 %, +0.2 %) and **worse on maximum queue** in all
+  3 seeds (13.3 vs 8.7 and 14.0 vs 9.3 vehicles; with 3 seeds not statistically established,
+  `docs/evidence.md`). Reacting only to the current state lets the dominant approach's queue grow
+  before switching.
 * Webster plans are less fair across directions (Jain 0.77–0.95) because they deliberately give
   minor approaches short greens; the adaptive controller keeps per-direction waits more even.
 
@@ -187,7 +188,7 @@ Predictive minus adaptive, per test day (negative = predictive lower):
 
 | Metric | Days predictive better | Mean difference |
 |---|---:|---:|
-| Avg wait | 5 / 7 | −0.14 s (−2.2 %) |
+| Avg wait | 5 / 7 | −0.14 s (−2.1 %) |
 | Avg queue | 6 / 7 | −0.06 veh (−2.5 %) |
 | Max queue | 3 / 7 | +1.3 veh |
 | Worst direction wait | 2 / 7 | +0.48 s |
@@ -201,7 +202,9 @@ Predictive minus adaptive, per test day (negative = predictive lower):
   (adaptive −40 % average wait vs the hourly Webster plan).
 * **Prediction adds only a small improvement over reactive control**: about 2 % lower average
   wait and queue, consistent on most days but small compared with day-to-day variation, and not
-  statistically established with 7 days (a sign test on 5/7 or 6/7 days is not significant).
+  statistically established with 7 days (a sign test on 5/7 or 6/7 days is not significant; the
+  95 % paired interval of the wait difference is −4.9 % … +0.6 %, Wilcoxon p = 0.16,
+  `docs/evidence.md`).
 * The gain comes with a **cost in fairness and peak queues**: the worst-off direction waits a
   little longer on 5 of 7 days and the maximum queue is not reduced on average.
 * The largest relative gains are in the **incident windows** (−16 % wait, −19 % max queue, all
@@ -274,8 +277,10 @@ rl 33.6, rl_pred 32.2; east ×2.84 on 03-31: 6.6 / 5.9 / 6.9 / 5.9; south ×3.42
 ### 4.2 What this shows
 
 * **RL does not beat the reactive adaptive controller overall** on the test week (+5.2 % wait
-  for `rl`, +2.8 % for `rl_pred`), and it is clearly behind the hand-designed predictive
-  controller. Both RL policies still beat the tuned fixed-time plan by a wide margin.
+  for `rl`, +2.8 % for `rl_pred`), and on average it is behind the hand-designed predictive
+  controller (+7.5 % and +5.0 %; with 7 days none of these differences is statistically
+  established, `docs/evidence.md`). Both RL policies still beat the tuned fixed-time plan by a wide
+  margin.
 * **RL wins where it saw a lot of training data**: busy evening peaks (−6 to −7 % wait) and the
   Friday (−6 to −9 %), with smaller peak queues.
 * **RL fails on strong surges**: +65–75 % waiting in the incident windows, and up to 44-vehicle
@@ -327,9 +332,15 @@ calendar demand exactly, but not the noise or incidents of the day.
 | grid_corridor_surge | 16.33 | 15.35 | 11.16 | **10.83** |
 
 Coordination lowers the waiting time of the fixed-time plan by 6–16 % in these steady scenarios,
-but the sensing controllers are still 25–35 % better than both fixed plans. Fairness (Jain index
-over approach waits) is lowest for `fixed_coordinated` (0.92–0.96): the green wave favours the
-corridor.
+but the sensing controllers are still 20–35 % better than both fixed plans: 26–35 % against
+`fixed_tuned` and 20–29 % against `fixed_coordinated` (corrected on 2026-10-16 from "25–35 % better
+than both"; `docs/evidence.md`). Fairness (Jain index over approach waits) is lowest for
+`fixed_coordinated` (0.92–0.96): the green wave favours the corridor.
+
+The `predictive` column comes from scenario runs, whose clock starts at Thursday 00:00
+(`SIM_EPOCH`), so the forecaster sees midnight calendar features whatever the scenario's demand.
+Its scenario results are confounded by this; the day evaluations below are not (`docs/evidence.md`
+§7).
 
 ### 5.2 Test week (2026-03-30 … 04-05)
 
@@ -391,8 +402,10 @@ before it (well under one vehicle per approach), so they are not evidence for an
   wave on one corridor do not fit all four junctions; a sensing controller does better without
   any offsets.
 * **Forecasts do not change control here.** Predictive is within 0.4 % of adaptive over whole
-  days; it is slightly better in the peaks (2–3 %, 5 of 7 days) and worse for the
-  worst-served approach (+13 %), the same trade-off as on the single intersection (section 3).
+  days (95 % interval −1.8 % … +2.4 %: neither better nor shown equivalent within ±2 %); it is
+  slightly better in the peaks (2–3 %, 5 of 7 days, not established) and worse for the
+  worst-served approach (+13 %, interval +9 % … +17 %, worse on all 7 days: statistically
+  established), the same trade-off as on the single intersection (section 3).
   With and without neighbour features the results are practically identical, consistent with the
   near-identical forecasts in `docs/ai.md` §9.
 * Not tried: predictive weights tuned on the grid's validation week, coordination of the sensing
@@ -422,8 +435,14 @@ Paired per day, LSTM − random forest:
 | PM peak waiting time | −0.25 s (−2.2 %) | 7/7 | 0.17 s |
 | worst-direction waiting time | −0.07 s (−0.5 %) | 4/7 | 0.27 s |
 
+Both rows are the *predictive* controller; they differ only in the forecaster. Against `adaptive`
+(10.17 s) the LSTM variant is −0.3 % (95 % interval −2.7 % … +2.1 %) and the random-forest variant
++0.4 % (−2.2 % … +3.0 %): both inconclusive. So "10.14 vs 10.21 s" is LSTM vs random forest, not
+predictive vs adaptive (`docs/evidence.md`).
+
 **What this shows.** The two forecasters give the same control result within day-to-day noise:
-the whole-day difference is about 1.5 standard errors. Only the evening peak favours the LSTM on
+the whole-day difference is about 1.5 standard errors (95 % interval −1.8 % … +0.4 %: equivalent
+within ±2 %). Only the evening peak favours the LSTM on
 every day, while the morning peak goes the other way. As in §5.4, the predictive controller
 stays within about ±0.5 % of plain adaptive control over the day, so a slightly different forecast
 cannot change much. All data is synthetic / simulated.
@@ -457,16 +476,20 @@ mean queues are within ±0.07 vehicles of adaptive.
 
 **What this shows.**
 * **Multi-agent RL does not beat the reactive adaptive controller on the grid** (+3.4 %, worse on
-  6 of 7 days). That matches the single-intersection result (§4: `rl` +5.2 %), and both
-  hand-designed controllers stay ahead.
+  6 of 7 days; 95 % interval −0.0 % … +6.9 %, so "worse" is borderline: Wilcoxon p = 0.047, sign
+  test p = 0.125, `docs/evidence.md`). That matches the single-intersection result (§4: `rl`
+  +5.2 %), and both hand-designed controllers stay ahead (MARL +3.0 % and +3.7 % against the two
+  predictive variants, both statistically established).
 * It loses most on quiet weekend days and in the incident window (+13.5 %, one incident), and
   it has longer maximum queues.
 * It is close to adaptive on busy weekdays (Friday −1.3 %, PM peak −0.2 %).
-* It treats approaches the most evenly of all four controllers (Jain 0.994), and its
-  worst-served approach waits 6.5–7 % less than under predictive control.
-* With one training seed, 2 validation days and 7 test days, none of these differences is
-  statistically established. The validation curve also shows one collapse during training
-  (`docs/rl.md` §7).
+* It treats approaches the most evenly of all four controllers (Jain 0.994), but that is not
+  distinguishable from adaptive (Jain +0.1 %, interval −0.4 % … +0.7 %). Its worst-served approach
+  waits 6.5–7 % less than under predictive control.
+* With one training seed, 2 validation days and 7 test days, the differences to adaptive are not
+  statistically established. Those to the two predictive variants are, but only for these 7 days and
+  this one trained policy: another training seed could land elsewhere. The validation curve also
+  shows one collapse during training (`docs/rl.md` §7).
 
 ## 6. Milestone 6: emergency vehicle priority and green corridors
 
@@ -477,6 +500,11 @@ decision changes) and **priority ON**. 5 seeds, 1800 s of demand per run (vehicl
 `python scripts/evaluate_emergency.py --controllers predictive adaptive rl --seeds 5` →
 `experiments/emergency/20261007-235240/` (`summary.md` has every metric with paired
 differences and "runs better / worse").
+
+These are scenario runs, so their clock starts at Thursday 00:00 (`SIM_EPOCH`, see §5.1): the
+predictive controller's forecasts are confounded in absolute terms. Priority on and off share the
+same confound, and adaptive and RL use no forecast. Paired intervals per experiment:
+`docs/evidence.md` §2.
 
 Emergency-vehicle metrics: travel time; delay = SUMO `timeLoss` (time lost against driving the
 route at its desired speed); stops at signalised junctions (speed < 0.5 m/s within 100 m of the
@@ -541,7 +569,7 @@ exception is RL in severe congestion (E): 269 s on average.
 
 ## Limitations
 
-* 3 seeds per scenario (sections 1–2), 7 days per split (sections 3–4), one training seed per RL policy; no confidence intervals or significance tests yet.
+* 3 seeds per scenario (sections 1–2), 7 days per split (sections 3–4), one training seed per RL policy. Paired confidence intervals and tests for every documented comparison: `docs/evidence.md` and `python scripts/paired_stats.py` (added 2026-10-16; smallest effect of practical interest ±2 %).
 * Sections 1–4: one isolated intersection; section 5: a 2×2 grid with 300 m links and fixed routes. Passenger cars only, no pedestrians, permissive left turns.
 * Synthetic demand: stationary rates inside each window (sections 1–2), smooth calendar profiles with independent noise (section 3).
 * The history used to train the models was collected under the adaptive controller (on both networks).
@@ -550,3 +578,14 @@ exception is RL in severe congestion (E): 269 s on average.
   (they obey red lights), and a single lead time (15 s) for every traffic level.
 * Adaptive weights are not tuned. The 30/30 fixed plan of section 1 is untuned; section 2 adds a Webster-tuned baseline.
 * SUMO is a simulation and does not perfectly represent real driver behaviour.
+
+Validity notes (found on 2026-10-16; details in `docs/evidence.md` §7):
+* **Scenario clock**: scenario runs (sections 1–2, 5.1, 6) start at Thursday 00:00. That matters
+  only where the predictive controller runs (sections 5.1 and 6): its calendar features are out of
+  range there. Day evaluations (sections 3–4, 5.2–5.6) are not affected.
+* **Test-week reuse**: sections 3.2, 4.1, 5.2, 5.5 and 5.6 all use the same 7 test days. No
+  parameter was tuned on them, but they are no longer an untouched test set.
+* **Environment drift**: grid `adaptive` on the same days and seeds gave 10.13 s in the cloud run
+  and 10.17 s locally (5 of 7 days differ). Compare controllers only within one run.
+* **Weight tuning**: the predictive weight was chosen on the validation week with a forecaster
+  refitted on train + validation (partly in-sample forecasts).
