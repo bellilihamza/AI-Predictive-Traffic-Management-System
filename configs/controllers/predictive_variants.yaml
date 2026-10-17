@@ -22,3 +22,11 @@ variants:
     cap_ratio: 0.5
   i3_guard:                      # I3: forecast cannot hold green once a waiting approach's mean wait reaches 30 s
     anticipation_max_wait_s: 30
+  # Further values for the I4 sweep on the validation week (docs/experiments.md section 7.1).
+  i1_surge_900:                  # I1 with a 15-minute observation window
+    anticipation: surge
+    surge_window_s: 900
+  i2_cap_025:                    # I2 cap at a quarter of the group's current pressure
+    cap_ratio: 0.25
+  i3_guard_15:                   # I3 guard from a 15 s mean wait
+    anticipation_max_wait_s: 15

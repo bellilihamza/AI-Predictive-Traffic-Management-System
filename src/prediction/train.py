@@ -63,9 +63,18 @@ def _groups(data: pd.DataFrame) -> dict[str, pd.Series]:
     return {"internal": data["is_internal"] == 1, "external": data["is_internal"] == 0}
 
 
+FIT_ON = ("train+val", "train")
+
+
 def train_and_select(data: pd.DataFrame, cfg: AppConfig, features: list[str] = FEATURE_COLUMNS,
-                     select: str | None = None) -> dict[str, Any]:
-    """Fit and compare the candidates; ``select`` forces the final model (e.g. for a like-for-like ablation)."""
+                     select: str | None = None, fit_on: str = "train+val") -> dict[str, Any]:
+    """Fit and compare the candidates; ``select`` forces the final model (e.g. for a like-for-like ablation).
+
+    ``fit_on="train"`` keeps the final model (and its historical-average fallback) fitted on the
+    training weeks only, so that its forecasts on the validation week are out of sample, e.g. for
+    tuning a controller on that week (docs/evidence.md section 7, item 4)."""
+    if fit_on not in FIT_ON:
+        raise ValueError(f"fit_on must be one of {FIT_ON}, got {fit_on!r}")
     p = cfg.prediction
     targets = target_columns(p.horizons)
     train, val, test, window = split_by_date(data, p.train_weeks, p.val_weeks, p.test_weeks)
@@ -103,7 +112,7 @@ def train_and_select(data: pd.DataFrame, cfg: AppConfig, features: list[str] = F
         best = select
 
     final = next(m for m in models() if m.name == best)
-    train_val = pd.concat([train, val])
+    train_val = pd.concat([train, val]) if fit_on == "train+val" else train
     final.fit(train_val[cols(final)], train_val[targets])
     final_pred = final.predict(test[cols(final)])
     final_test = evaluate_model(final_pred, test[targets], p.mape_min_actual)
@@ -126,6 +135,7 @@ def train_and_select(data: pd.DataFrame, cfg: AppConfig, features: list[str] = F
         "rows": {"train": len(train), "val": len(val), "test": len(test)},
         "targets": targets,
         "features": list(features),
+        "fitted_on": "train + validation" if fit_on == "train+val" else "train",
     }
 
 
@@ -180,6 +190,9 @@ def main(argv: list[str] | None = None) -> None:
                         help="ablation on a network: leave out the upstream (neighbour) features")
     parser.add_argument("--select", default=None,
                         help="force this candidate as the final model instead of the best on validation")
+    parser.add_argument("--fit-on", choices=FIT_ON, default="train+val",
+                        help="data for the final model and its fallback; 'train' keeps the validation week out of "
+                             "sample (for tuning a controller on it)")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config).with_network(args.network)
@@ -197,7 +210,7 @@ def main(argv: list[str] | None = None) -> None:
     if not obs["is_synthetic"].all():
         raise SystemExit("Refusing to mix real and synthetic data without an explicit choice")
 
-    outcome = train_and_select(prepare_dataset(obs, cfg, network), cfg, features, args.select)
+    outcome = train_and_select(prepare_dataset(obs, cfg, network), cfg, features, args.select, args.fit_on)
     if network is not None:
         # e.g. random_forest_grid_v1 (neighbour features) / random_forest_grid_local_v1 (ablation)
         outcome["final_model"].name = f"{outcome['selected']}_{network.name}" + ("_local" if args.no_neighbours else "")
@@ -215,7 +228,7 @@ def main(argv: list[str] | None = None) -> None:
         "rows": outcome["rows"],
         "selected_by": (f"forced by --select {args.select}" if args.select
                         else "validation skill (MAE relative to persistence)"),
-        "fitted_on": "train + validation",
+        "fitted_on": outcome["fitted_on"],
         "test_metrics": outcome["final_test"],
         "test_skill": outcome["final_test_skill"],
         "test_metrics_by_group": outcome["final_test_groups"],

@@ -414,6 +414,11 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 
 ## M. Files created / modified recently
 
+* I4 tuning set-up (2026-10-17; plan `docs/experiments.md` §7.1, fixed before any variant ran):
+  * `src/prediction/train.py --fit-on train`; `scripts/evaluate_days.py --configs WEIGHT@VARIANT`;
+    3 more variants in `configs/controllers/predictive_variants.yaml`;
+  * `src/evaluation/tuning.py` (selection rule), `scripts/run_tuning.py`, `notebooks/tuning_colab.ipynb` (new);
+  * tests: `tests/unit/test_train_fit_on.py`, `test_tuning.py`, `test_run_tuning.py` (new), `test_predictive_variants.py`.
 * Pre-registered confirmation results (2026-10-17; Colab, code `22c9c55`):
   * `experiments/confirmation/` (new): merged `runs.csv` and `manifest.json` per set, `analysis/20261017T111647Z/`
     (paired, safety, forecast-single, forecast-grid), `manifests/`, `setup.json`. No databases, logs or models;

@@ -245,9 +245,27 @@ def main() -> None:
                         help="predictive controller variants to run side by side (names in --variants-file); "
                              "default: the configured controller only, without a variant label")
     parser.add_argument("--variants-file", default=str(VARIANTS_FILE), help="YAML file of named variants")
+    parser.add_argument("--configs", nargs="+", default=None, metavar="WEIGHT@VARIANT",
+                        help="explicit predictive configurations, e.g. 0.25@baseline 0.5@i2_cap_050, instead of "
+                             "every --weights x --variants combination")
     args = parser.parse_args()
     if not args.demand_scale > 0:
         raise SystemExit(f"--demand-scale must be > 0, got {args.demand_scale}")
+    configs: list[tuple[float, str]] = []
+    if args.configs:
+        if args.weights or args.variants:
+            raise SystemExit("--configs replaces --weights and --variants; give one or the other")
+        for c in args.configs:
+            weight, sep, variant = c.partition("@")
+            try:
+                configs.append((float(weight), variant))
+            except ValueError:
+                raise SystemExit(f"--configs {c!r}: expected WEIGHT@VARIANT, e.g. 0.25@baseline") from None
+            if not sep or not variant:
+                raise SystemExit(f"--configs {c!r}: expected WEIGHT@VARIANT, e.g. 0.25@baseline")
+        if len(set(configs)) != len(configs):
+            raise SystemExit(f"--configs lists a configuration twice: {args.configs}")
+        args.variants = list(dict.fromkeys(v for _, v in configs))   # validated like --variants below
     variant_options: dict[str, dict] = {}
     if args.variants:
         if "predictive" not in args.controllers:
@@ -268,10 +286,12 @@ def main() -> None:
     days = args.days or meta["data_window"][args.split]
     weights = args.weights if args.weights else [cfg.controllers.predictive.prediction_weight]
     horizons = args.horizons if args.horizons else [cfg.controllers.predictive.horizon_min]
-    for options in variant_options.values():          # invalid values fail here, before any run starts
-        for w in weights:
-            for h in horizons:
-                with_predictive(cfg, w, h, options)
+    if configs:
+        weights = list(dict.fromkeys(w for w, _ in configs))
+    pairs = configs or [(w, v) for w in weights for v in (args.variants or [None])]
+    for w, v in pairs:                               # invalid values fail here, before any run starts
+        for h in horizons:
+            with_predictive(cfg, w, h, variant_options.get(v))
 
     suffix = args.split if args.network == "single" else f"{args.network}-{args.split}"
     out = cfg.paths.experiments_dir / "day_evaluation" / f"{datetime.now():%Y%m%d-%H%M%S}-{suffix}"
@@ -281,8 +301,7 @@ def main() -> None:
     for day in days:
         for c in args.controllers:
             if c == "predictive":
-                jobs += [(day, c, w, h, m, v) for w in weights for h in horizons for m in models
-                         for v in (args.variants or [None])]
+                jobs += [(day, c, w, h, m, v) for w, v in pairs for h in horizons for m in models]
             else:
                 jobs.append((day, c, None, None, meta["model_id"], None))
     print(f"{len(days)} days ({args.split}) x {len(jobs) // len(days)} controllers = {len(jobs)} runs, "

@@ -607,6 +607,51 @@ exception is RL in severe congestion (E): 269 s on average.
 * they are chosen (I4) on the validation week only, with forecasters fitted on the training weeks only (`docs/evidence.md` §7, item 4);
 * never on the test week or on confirmation days.
 
+### 7.1 Tuning plan (I4), fixed before any variant is simulated
+
+**Why now:** the pre-registered confirmation (`docs/evidence.md` §8a) established both weak points these
+variants target:
+* the worst-direction wait is +6 % (single) and +9 % (grid);
+* the controller is worse under 1.5× demand.
+
+**Runner:** `scripts/run_tuning.py`, from `notebooks/tuning_colab.ipynb` on Colab (CPU). Its fixed values are
+checked by `tests/unit/test_run_tuning.py`.
+
+**Data and forecasters**
+* The original history is rebuilt: 5 weeks from 2026-03-02, demand seed 2026, SUMO seed 7. Colab
+  reproduced the local results to every digit (environment check, `docs/preregistration.md` Deviations).
+* The forecasters are refitted with the same recipes on the **3 training weeks only**:
+  `python -m src.prediction.train --fit-on train`, with `--select random_forest` for the single junction
+  and `--network grid --select lstm` for the grid.
+* The stage refuses any model whose metadata does not say so. The forecasts on the validation week are
+  therefore out of sample, which fixes `docs/evidence.md` §7, item 4.
+
+**Days:** the validation week only, 2026-03-23 to 03-29, with SUMO seed base 101 as in the original tuning.
+The test week and the confirmation days are not simulated.
+
+**Stage A (single):** per day, adaptive plus predictive at weights {0.25, 0.5, 1.0} × 8 settings:
+* `baseline`;
+* `i1_surge` (300 s) and `i1_surge_900`;
+* `i2_waiting_only`;
+* `i2_cap` (0.5) and `i2_cap_025`;
+* `i3_guard` (30 s) and `i3_guard_15`.
+
+That is 25 runs a day, 175 in total. The settings are in `configs/controllers/predictive_variants.yaml`.
+
+**Selection rule** (`src/evaluation/tuning.py`)
+* A configuration is eligible if its 7-day mean worst-direction wait is at most **2 %** above adaptive's.
+* Among eligible configurations, the lowest 7-day mean waiting time is selected. Ties go to the simpler
+  one: baseline first, then the lower weight.
+* If none is eligible, nothing is selected and the confirmed controller (`0.25@baseline`) stays.
+
+**Stage B (grid):** per day, adaptive, `0.25@baseline` and the stage A winner (`--configs`), on the grid's
+validation week; the same rule picks between them. Only two predictive configurations, because a grid
+predictive run takes about 25 core-minutes.
+
+**What it can show:** which setting looks best on the validation week. Choosing among 24 settings on 7 days
+favours the winner by chance, so **no improvement is claimed from this stage**. The winner then goes into a
+second pre-registered confirmation on new days: winner vs adaptive, and winner vs the confirmed controller.
+
 ## Limitations
 
 * 3 seeds per scenario (sections 1–2), 7 days per split (sections 3–4), one training seed per RL policy. Paired confidence intervals and tests for every documented comparison: `docs/evidence.md` and `python scripts/paired_stats.py` (added 2026-10-16; smallest effect of practical interest ±2 %).

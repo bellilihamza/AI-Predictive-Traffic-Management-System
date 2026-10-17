@@ -277,16 +277,25 @@ def evaluate_days():
     return module
 
 
-def test_each_variant_changes_one_option_and_baseline_none():
+# One improvement each: I1 (its window only matters in surge mode), I2 waiting-only, I2 cap, I3 guard.
+IMPROVEMENTS = ({"anticipation", "surge_window_s"}, {"apply_to"}, {"cap_ratio"}, {"anticipation_max_wait_s"})
+
+
+def test_each_variant_changes_one_improvement_and_baseline_none():
     ed = evaluate_days()
     variants = ed.load_variants()
     assert variants["baseline"] == {}
-    assert set(variants) == {"baseline", "i1_surge", "i2_waiting_only", "i2_cap", "i3_guard"}
+    assert set(variants) == {"baseline", "i1_surge", "i2_waiting_only", "i2_cap", "i3_guard",
+                             "i1_surge_900", "i2_cap_025", "i3_guard_15"}
     default = PredictiveControllerConfig()
     for name, options in variants.items():
         resolved = dataclasses.replace(default, **options)                 # also validates the values
-        changed = [f for f in ed.VARIANT_FIELDS if getattr(resolved, f) != getattr(default, f)]
-        assert len(changed) == (0 if name == "baseline" else 1), (name, changed)
+        changed = {f for f in ed.VARIANT_FIELDS if getattr(resolved, f) != getattr(default, f)}
+        if name == "baseline":
+            assert not changed
+        else:
+            assert changed and sum(changed <= group for group in IMPROVEMENTS) == 1, (name, changed)
+            assert "anticipation" in changed or "surge_window_s" not in changed   # a window needs surge mode
 
 
 def test_labels_without_a_variant_are_unchanged():
@@ -309,6 +318,12 @@ def test_variants_file_may_only_set_variant_fields(tmp_path):
     (["--variants", "baseline", "i9_nope"], "Unknown variant(s) ['i9_nope']"),
     (["--variants", "baseline", "baseline"], "lists a variant twice"),
     (["--controllers", "adaptive", "--variants", "i1_surge"], "add predictive to --controllers"),
+    (["--configs", "0.5"], "expected WEIGHT@VARIANT"),
+    (["--configs", "half@baseline"], "expected WEIGHT@VARIANT"),
+    (["--configs", "0.5@i9_nope"], "Unknown variant(s) ['i9_nope']"),
+    (["--configs", "0.5@baseline", "0.5@baseline"], "lists a configuration twice"),
+    (["--configs", "0.5@baseline", "--weights", "1"], "--configs replaces --weights and --variants"),
+    (["--controllers", "adaptive", "--configs", "0.5@baseline"], "add predictive to --controllers"),
 ])
 def test_bad_variant_requests_are_refused_before_any_run(args, message):
     import subprocess
