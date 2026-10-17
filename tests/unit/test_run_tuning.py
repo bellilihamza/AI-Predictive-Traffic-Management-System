@@ -91,6 +91,11 @@ def test_train_records_checks_and_restores_the_models(store, tmp_path):
     (tmp_path / "models" / "lstm_v9" / "model.joblib").write_bytes(b"changed")
     with pytest.raises(SystemExit, match="sha256 differs"):
         rt.ensure_models(store, ["grid"])
+    shutil.rmtree(tmp_path / "models")
+    (tmp_path / "models" / "random_forest_v9").mkdir(parents=True)        # a tracked folder without weights
+    (tmp_path / "models" / "random_forest_v9" / "report.md").write_text("tracked", encoding="utf-8")
+    assert rt.ensure_models(store, ["single"]) == {"single": "random_forest_v9"}
+    assert (tmp_path / "models" / "random_forest_v9" / "model.joblib").is_file()
 
 
 @pytest.mark.parametrize("kwargs, message", [({"fitted_on": "train + validation"}, "not 'train'"),

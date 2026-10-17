@@ -133,8 +133,10 @@ def ensure_models(store: Path, networks: Sequence[str]) -> dict[str, str]:
     for network in networks:
         record = trained(store, network)
         model_id, target = record["model_id"], MODELS_DIR / record["model_id"]
-        if not target.is_dir():
-            shutil.copytree(store / "models" / model_id, target)
+        target.mkdir(parents=True, exist_ok=True)       # git may track the folder with its metadata only
+        for name in record["files"]:
+            if not (target / name).is_file():
+                shutil.copy2(store / "models" / model_id / name, target / name)
         for name, digest in record["files"].items():
             if rc.sha256(target / name) != digest:
                 raise SystemExit(f"{target / name}: sha256 differs from the one recorded at training")
