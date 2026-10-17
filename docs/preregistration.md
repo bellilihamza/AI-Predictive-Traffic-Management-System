@@ -236,4 +236,36 @@ under demand stress.
 
 ## Deviations
 
-None so far.
+Recorded on 2026-10-17, after the campaign. Code at `22c9c55` throughout; results in
+`experiments/confirmation/`. None of these changed a day, seed, model, metric or decision rule.
+
+1. **Stages started out of order.**
+   * What happened: a mis-click ran `setup`, `check` and `pilot` before the package install.
+   * Effect: `check` and `pilot` failed before simulating anything (no `sumolib`; old scikit-learn). They left
+     `check/grid/FAILED.json` and `pilot/single/FAILED.json`, which are kept as a record.
+   * Fix: after the install, `setup` was re-run (same commit, same model checksums), then `check` and
+     `pilot` ran normally.
+2. **Environment.**
+   * Colab ran Python 3.13.16; the local machine runs 3.12.10. Pinned packages, SUMO 1.28.0 and libsumo 1.28.0
+     were the same on both.
+   * The environment check (2026-04-02) matched the committed local results to every digit, a 0.0 %
+     difference for grid adaptive, grid predictive and single adaptive.
+3. **Run time.**
+   * Section 8 estimated 7–9 h; control took about 10.8 h, because days run one at a time and a grid
+     predictive run is single-threaded.
+   * Colab's 12-hour session limit reset the runtime during the last day-run (grid 2026-04-19, predictive).
+     That day had neither DONE nor FAILED, so it was run again from the start after re-running the
+     mount, clone, install and `setup` cells.
+   * Result: 70 of 70 day-runs, 0 failed, each from one uninterrupted `evaluate_days.py` call.
+4. **Analysis completed in two steps.**
+   * `analyse` stopped with an error after the merges, the paired statistics and the safety audit. The
+     fresh runtime had no `datasets/` folder (it is git-ignored), so the history databases could not be
+     copied back for A5.
+   * The rest of the stage was then run with the runner's own functions (`forecast_commands`, the copy
+     of the merged tables, `manifest`), at the same commit and into the same folder
+     `analysis/20261017T111647Z`.
+   * The runner now creates the folder, and every stage that uses the models first checks that they are
+     present with the pre-registered sha256 (`require_models`).
+5. **Independent check.** `python scripts/paired_stats.py --spec configs/analysis/confirmation.yaml`, run
+   locally on the merged `runs.csv` files, reproduces the Colab table exactly (40 comparisons, largest
+   difference 4 × 10⁻¹⁶).

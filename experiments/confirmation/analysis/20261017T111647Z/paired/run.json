@@ -1,0 +1,28 @@
+{
+  "generated_utc": "2026-10-17T11:20:20+00:00",
+  "git": {
+    "head": "22c9c55dee0a486d79a58f60f1c462ecfe15ca90",
+    "tracked_changes": false
+  },
+  "spec": "spec `configs/analysis/confirmation.yaml` (sha256 4f294f5d61b5\u2026)",
+  "settings": {
+    "confidence": 0.95,
+    "margin": 0.02,
+    "resamples": 10000,
+    "seed": 20261016
+  },
+  "higher_is_better": [
+    "completed_trips",
+    "ev_corridor_success_rate",
+    "fairness_jain_wait",
+    "throughput_per_hour"
+  ],
+  "documented_checked": 0,
+  "documented_not_reproduced": 0,
+  "versions": {
+    "python": "3.13.16",
+    "numpy": "2.5.3",
+    "pandas": "3.0.6",
+    "scipy": "1.18.1"
+  }
+}

@@ -414,6 +414,13 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 
 ## M. Files created / modified recently
 
+* Pre-registered confirmation results (2026-10-17; Colab, code `22c9c55`):
+  * `experiments/confirmation/` (new): merged `runs.csv` and `manifest.json` per set, `analysis/20261017T111647Z/`
+    (paired, safety, forecast-single, forecast-grid), `manifests/`, `setup.json`. No databases, logs or models;
+  * `docs/evidence.md` §8a and §9, `docs/preregistration.md` Deviations, `README.md`, `docs/experiments.md` §3.3;
+  * `scripts/run_confirmation.py`: `require_models` before check / pilot / control / analyse; `analyse` creates
+    `datasets/`. `notebooks/confirmation_colab.ipynb`: what to re-run after a runtime reset. Tests in
+    `tests/unit/test_run_confirmation.py`.
 * Predictive controller variants I1–I3 (2026-10-17; optional, all off by default, **not yet simulated**;
   `docs/experiments.md` §7):
   * `src/config.py` (`PredictiveControllerConfig`: `anticipation`, `surge_window_s`, `apply_to`, `cap_ratio`,

@@ -219,21 +219,89 @@ not inside junctions, by default.
 
 No result file (`runs.csv`, `summary.md`, `report.md`, `metadata.json`, run folders) was changed.
 
+## 8a. Pre-registered confirmation on fresh days (2026-10-17)
+
+The plan in `docs/preregistration.md` (frozen at `80a571b`) was run once on Colab at `22c9c55`:
+* 70 of 70 day-runs, 0 failed;
+* environment check equal to the committed local results to every digit;
+* deviations listed in the pre-registration.
+
+Files: `experiments/confirmation/`:
+* merged `runs.csv` per set;
+* `analysis/20261017T111647Z/` with `paired/`, `safety/`, `forecast-single/`, `forecast-grid/`;
+* `manifests/` (environment of every stage and day).
+
+The paired table was reproduced locally from the merged files. Synthetic SUMO demand, as everywhere else.
+
+**Control (A4), mean waiting time.** Δ = candidate − baseline; the interval is the 95 % paired t-interval.
+
+| Id | Comparison | Days | Δ | 95 % CI | Lower on | Verdict |
+|---|---|---:|---:|---|---:|---|
+| **P1** | single: predictive vs adaptive | 28 | **−2.9 %** | −4.4 … −1.3 % | 24 | **superior, practically significant** |
+| **P2** | grid: predictive (LSTM) vs adaptive | 14 | −0.2 % | −1.2 … +0.9 % | 7 | **equivalent within ±2 %** |
+| S1 | single: adaptive vs `fixed_tuned` | 28 | −34.0 % | −40.2 … −27.7 % | 28 | superior, practically significant |
+| S2 | grid: adaptive vs `fixed_tuned` | 14 | −29.8 % | −34.7 … −24.8 % | 14 | superior, practically significant |
+| S3 | single ×1.25: predictive vs adaptive | 14 | +0.7 % | −1.7 … +3.2 % | 8 | inconclusive |
+| S3 | single ×1.5: predictive vs adaptive | 14 | **+3.5 %** | +1.1 … +5.8 % | 4 | **inferior, practically significant** |
+
+**Notes on P1 and S3.**
+* P1 meets the pre-registered rule: the interval is below 0 and the mean is beyond −2 %. Its upper end
+  (−1.3 %) lies inside the ±2 % margin, so a true gain somewhat below 2 % is not excluded.
+* S3: ×1.5 demand is outside the forecaster's training range.
+
+**Exploratory** (predictive vs adaptive, no adjustment for multiple comparisons):
+
+| Metric | Single | Grid |
+|---|---|---|
+| worst-direction wait | **+6.1 %**, CI +2.6 … +9.5 (inferior) | **+9.4 %**, CI +7.7 … +11.0 (inferior) |
+| maximum queue | +9.7 % (inferior) | −2.0 % (inconclusive) |
+| PM peak wait | −4.9 % (superior) | −3.9 % (superior) |
+| longest single vehicle wait | −11.3 % (superior) | +1.7 % (inconclusive) |
+| travel time | −0.8 % (equivalent in practice) | −0.5 % (equivalent in practice) |
+
+* Grid incident windows: 2 days, so not interpretable.
+* The fairness cost seen on the test week (section 2) **replicates on both networks**.
+
+**Safety** (`safety/safety_audit.md`):
+* 182 of 182 runs have signal logs: 3.02 million signal changes, **0 violations** of min / max green,
+  yellow, all-red or the 68 s red bound;
+* 75 signal states with 0 conflicting priority greens;
+* teleports, colliding vehicles and emergency stops are **0 in every run**.
+
+**Forecasting (A5)**, MAE of the 5-minute arrival forecast on the fresh histories. Rule: *better* =
+at least 3 % lower and the day-bootstrap interval below 0.
+
+| Id | Comparison | Δ MAE | 95 % interval | Verdict |
+|---|---|---:|---|---|
+| **F1** | `random_forest_v3` vs its historical average (single) | −5.6 % | −7.8 … −3.6 % | **better** |
+| **F2** | `lstm_grid_v1` vs its historical average (grid) | −3.5 % | −5.2 … −1.8 % | **better** (just above the 3 % bar) |
+| F3 | `random_forest_grid_v2` vs the historical average | −1.6 % | −3.2 … −0.3 % | not better |
+| F3 | LSTM vs `random_forest_grid_v2` | −1.8 % | −2.3 … −1.4 % | not better |
+| F3 | every model vs persistence | −21 … −23 % | all below 0 | better |
+
 ## 9. What can and cannot be claimed today
 
 **Can be claimed** (synthetic SUMO demand):
 * sensing (adaptive) control beats fixed-time control, including a Webster plan, by about 30–40 %
-  in average wait, on every test day;
+  in average wait, on every test day; replicated on fresh days (−34 % single, −30 % grid, section 8a);
+* on the single intersection, forecast-assisted control lowers the mean wait against adaptive control
+  by about 3 % on fresh days (−2.9 %, CI −4.4 … −1.3 %, pre-registered P1);
+* on the 2×2 grid it makes no practical difference (within ±2 %, P2);
+* under 1.5× demand it is worse (+3.5 %);
+* on both networks it lengthens the worst-served direction's wait (+6 % / +9 %);
+* the random-forest and LSTM forecasters beat the historical averages stored with them on fresh days
+  (−5.6 % / −3.5 % 5-minute arrival error);
 * emergency priority shortens emergency-vehicle travel times without changing anything when no
   emergency vehicle is present;
-* the safety layer enforces minimum / maximum green, yellow and all-red by construction, and the 28
-  documented runs with signal logs obeyed it without exception (section 6a). The other 581 runs, and
-  teleports or collisions in any run, cannot be checked from the existing files.
+* the safety layer enforces minimum / maximum green, yellow and all-red by construction. The 28
+  documented runs with signal logs and all 182 confirmation runs obeyed it without exception, with
+  0 teleports, collisions or emergency stops in the confirmation runs (sections 6a, 8a). The other
+  581 documented runs cannot be checked from the existing files.
 
 **Must be stated as unresolved:**
-* whether prediction improves on adaptive control: −2.1 % single (CI −4.9 … +0.6 %), ±0.4 % on the
-  grid, neither superiority nor equivalence shown;
-* whether ML forecasting beats the calendar average on the grid.
+* whether prediction helps in congestion; under the stress demand it did not;
+* whether any ML forecaster beats the calendar average by more than a few percent (F2 passed the 3 %
+  bar narrowly, F3 did not).
 
 **Must not be claimed:**
 * vision counting accuracy on unseen video;

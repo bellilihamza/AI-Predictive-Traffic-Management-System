@@ -198,6 +198,15 @@ Predictive minus adaptive, per test day (negative = predictive lower):
 
 ### 3.3 What this does and does not show
 
+> **Update 2026-10-17, pre-registered confirmation on 28 fresh days** (`docs/evidence.md` §8a):
+> * predictive vs adaptive is −2.9 % (95 % CI −4.4 … −1.3 %), superior and practically significant
+>   (P1): the small gain below is confirmed;
+> * the fairness cost is confirmed too (worst direction +6.1 %);
+> * under 1.5× demand predictive is worse (+3.5 %);
+> * on the grid it is equivalent to adaptive within ±2 %.
+>
+> The test-week text below is kept as written.
+
 * **Both sensing controllers clearly beat both fixed-time plans** on these synthetic days
   (adaptive −40 % average wait vs the hourly Webster plan).
 * **Prediction adds only a small improvement over reactive control**: about 2 % lower average

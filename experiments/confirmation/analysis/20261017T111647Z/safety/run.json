@@ -1,0 +1,20 @@
+{
+  "generated_utc": "2026-10-17T11:20:51+00:00",
+  "git_head": "22c9c55dee0a486d79a58f60f1c462ecfe15ca90",
+  "limits": {
+    "min_green": 10.0,
+    "max_green": 60.0,
+    "yellow": 3.0,
+    "all_red": 1.0,
+    "priority_max_green": 90.0,
+    "initial_phase": "NS_GREEN"
+  },
+  "logs": 182,
+  "signal_changes": 3022732,
+  "program_states_checked": 75,
+  "problems": 0,
+  "teleport_records": {
+    "files_checked": 186,
+    "files_with_teleport_field": 186
+  }
+}

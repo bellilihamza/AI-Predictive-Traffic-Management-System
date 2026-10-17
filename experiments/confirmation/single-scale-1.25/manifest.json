@@ -1,0 +1,169 @@
+{
+  "merged_utc": "2026-10-17T11:18:56+00:00",
+  "git_head": "22c9c55dee0a486d79a58f60f1c462ecfe15ca90",
+  "design": {
+    "network": "single",
+    "demand_seed": 2026,
+    "sumo_seed": 202,
+    "demand_scale": 1.25,
+    "model": "random_forest_v3",
+    "weights": null,
+    "horizons": null,
+    "models": [
+      "random_forest_v3"
+    ]
+  },
+  "expected_days": [
+    "2026-04-06",
+    "2026-04-07",
+    "2026-04-08",
+    "2026-04-09",
+    "2026-04-10",
+    "2026-04-11",
+    "2026-04-12",
+    "2026-04-13",
+    "2026-04-14",
+    "2026-04-15",
+    "2026-04-16",
+    "2026-04-17",
+    "2026-04-18",
+    "2026-04-19"
+  ],
+  "expected_controllers": [
+    "adaptive",
+    "predictive(w=0.25,h=5)"
+  ],
+  "rows": 28,
+  "missing": [],
+  "sources": [
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-06/eval",
+      "runs_sha256": "70b8bc4b6378a8fada39e9ba4baf5f4077d8e1c4674ed93e3abba54c9bf9c590",
+      "config_sha256": "809f770cbe354cfc03c16ffc62fc5e07025e694bc5c84179cffede1f9aeaadf4",
+      "days": [
+        "2026-04-06"
+      ],
+      "rows": 2
+    },
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-07/eval",
+      "runs_sha256": "0008995ae1a9da384d13fd0237ca6909d19155b5d8a0c8e7513a117549718e1a",
+      "config_sha256": "bb57354781025d2c8e936ac64b2555d0c822ce778b20d43ab31ba53282d2f281",
+      "days": [
+        "2026-04-07"
+      ],
+      "rows": 2
+    },
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-08/eval",
+      "runs_sha256": "b9d6ff0c83f350c03b5eb3f2bec70e1bc9c9bc73d69992753bbee031d7a79c8b",
+      "config_sha256": "c294f6a991d78a3b324c0eb0f39a52b59f7ddf8b8eca0377eaca45bd10ee70a5",
+      "days": [
+        "2026-04-08"
+      ],
+      "rows": 2
+    },
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-09/eval",
+      "runs_sha256": "d3afcc10550565a52ba8eeab9817a1d1a5bb812a68ba3e437868d7e5b3560d74",
+      "config_sha256": "ff0e7d85eb195cc11618cea0d075ff66b9b5a77d59b1c7c2bd1f1e547f8ecc39",
+      "days": [
+        "2026-04-09"
+      ],
+      "rows": 2
+    },
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-10/eval",
+      "runs_sha256": "6ce3f17bd08289de5b789d9c62e1c0655dfbe8dcdb67af434f0266bc217c957d",
+      "config_sha256": "5565134da33641b2dee6b6bf681d12ac43e69b71183988648291f9e808d4d14b",
+      "days": [
+        "2026-04-10"
+      ],
+      "rows": 2
+    },
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-11/eval",
+      "runs_sha256": "26270bd25a85320284e35f44d0192d5bdc6291caee51a9b6d821de7c1c3df1e3",
+      "config_sha256": "db34c9a2b95734cc2dc1aef2a31afd3a2fe0828f584cdff84fb81de4d50f0bea",
+      "days": [
+        "2026-04-11"
+      ],
+      "rows": 2
+    },
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-12/eval",
+      "runs_sha256": "f770708c9eb7f3a552df574779321b7b85b35b51529981022c50b4e263a7f4de",
+      "config_sha256": "8ada557b8e8ab4f94d39457066a14cabc0af5d74dcdfba7cc4087d5aa296701d",
+      "days": [
+        "2026-04-12"
+      ],
+      "rows": 2
+    },
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-13/eval",
+      "runs_sha256": "7226202a86b5934f057d2f3470596d6fee17f2032c3d3cbe0fc82a4dfea7b705",
+      "config_sha256": "76b7a15960004a83f73db677fe83081c7b8c5f0a3066219f88b2ebd294f7a383",
+      "days": [
+        "2026-04-13"
+      ],
+      "rows": 2
+    },
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-14/eval",
+      "runs_sha256": "329ae1af9ba0ae3f53c7d88be02736c9e55e1270e392a6c92cd2bc0e24a435c3",
+      "config_sha256": "9f60b521db910953fbc832264ab0a42d99be346ad274f50bdacf23bff180c990",
+      "days": [
+        "2026-04-14"
+      ],
+      "rows": 2
+    },
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-15/eval",
+      "runs_sha256": "b8c70a1d94dc7ce1a9199f244682e60568557f9d3c0ba243fccb984e8eda1176",
+      "config_sha256": "31df729bb7e667d876a2de1278771ccff1546f55f1123a7aabe48ccd780603d4",
+      "days": [
+        "2026-04-15"
+      ],
+      "rows": 2
+    },
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-16/eval",
+      "runs_sha256": "131ddabc2c9006b98471f66dd87f6f68b87cd00b56f8e43c37c9b57038cf1cb8",
+      "config_sha256": "cab8e87bd0165a6d698c5a81e5574e873fcc5a8bfd5862a5cb75ece2be743415",
+      "days": [
+        "2026-04-16"
+      ],
+      "rows": 2
+    },
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-17/eval",
+      "runs_sha256": "619a29534bf2a5895ea3d7856f97db70872b3a285aa26d58c3a0d2683c60b733",
+      "config_sha256": "2c8aac2458e1e4d66ac9da7d0d78d66b68d20f8f0b1162a75dc81cf334202cdc",
+      "days": [
+        "2026-04-17"
+      ],
+      "rows": 2
+    },
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-18/eval",
+      "runs_sha256": "88dd94fa6e9104c2f47610ef7de00d551ed98cffc2af08b3fa890d2837cf4885",
+      "config_sha256": "ab5feaf69ea3f8f6b744e08f27d66888fbe3980078e4bffb98a19d77c6991b53",
+      "days": [
+        "2026-04-18"
+      ],
+      "rows": 2
+    },
+    {
+      "folder": "/content/drive/MyDrive/AI-Predictive-Traffic-Management-System/colab_runs/confirmation/control/single-scale-1.25/2026-04-19/eval",
+      "runs_sha256": "b03e9417436d0d124c5f9c4fe1590a713d1ff17e7fe49d96c2f9ebe4c7c312ed",
+      "config_sha256": "12229bbb5b4c5d9546437e63cb91e786838f107c38d40813ffa6554e0bff58d6",
+      "days": [
+        "2026-04-19"
+      ],
+      "rows": 2
+    }
+  ],
+  "runs_folders_copied": 14,
+  "runs_sha256": "1c69318585a21d07ad28fc9baf07481f46cbb7ad48e55ce3f80eb21c0c40bb32",
+  "data_label": "synthetic/simulated"
+}

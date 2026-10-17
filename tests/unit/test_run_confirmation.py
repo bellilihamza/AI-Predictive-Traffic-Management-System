@@ -71,6 +71,7 @@ def prepared_store(tmp_path, monkeypatch, *, check=True, pilot=True):
             rc.write_json(store / stage / "DONE.json", {})
     monkeypatch.setattr(rc, "EVAL_DIR", tmp_path / "day_evaluation")
     monkeypatch.setattr(rc, "manifest", lambda *a, **k: {})            # no pip freeze per day in the test
+    monkeypatch.setattr(rc, "require_models", lambda models_dir=None: None)   # CI has no model files
     return store
 
 
@@ -109,6 +110,51 @@ def test_control_needs_the_check_and_pilot_and_the_same_commit(tmp_path, monkeyp
     rc.write_json(store / "setup.json", {"git_head": "0" * 40})
     with pytest.raises(SystemExit, match="differs from the one recorded at setup"):
         rc.stage_control(store, 2, fake_runner(tmp_path)[0])
+
+
+def test_stages_stop_before_any_day_when_the_models_are_missing(tmp_path, monkeypatch):
+    store = prepared_store(tmp_path, monkeypatch)
+
+    def missing(models_dir=None):
+        raise SystemExit("models missing: run the setup stage again")
+    monkeypatch.setattr(rc, "require_models", missing)       # a fresh runtime: setup not re-run yet
+    run, calls = fake_runner(tmp_path)
+    for stage in (lambda: rc.stage_control(store, 2, run), lambda: rc.stage_pilot(store, 2, run),
+                  lambda: rc.stage_check(store, 2, run), lambda: rc.stage_analyse(store, run)):
+        with pytest.raises(SystemExit, match="run the setup stage again"):
+            stage()
+    assert calls == [] and not (store / "control").exists()          # no day run, none marked FAILED
+
+
+def test_require_models_checks_presence_and_checksum(tmp_path, monkeypatch):
+    models = tmp_path / "models"
+    (models / "m").mkdir(parents=True)
+    (models / "m" / "model.joblib").write_bytes(b"weights")
+    monkeypatch.setattr(rc, "MODELS", {"m": {"model.joblib": rc.sha256(models / "m" / "model.joblib")}})
+    rc.require_models(models)                                          # present and as registered
+    (models / "m" / "model.joblib").write_bytes(b"other weights")
+    with pytest.raises(SystemExit, match="not the pre-registered file"):
+        rc.require_models(models)
+    with pytest.raises(SystemExit, match="missing"):
+        rc.require_models(tmp_path / "fresh_clone")
+
+
+def test_analyse_on_a_fresh_runtime_creates_the_datasets_folder(tmp_path, monkeypatch):
+    store = prepared_store(tmp_path, monkeypatch)
+    for s in rc.CONTROL_SETS:
+        rc.write_json(store / "control" / s.name / s.days[0] / "DONE.json", {})
+    for db, _ in rc.HISTORIES.values():
+        (store / "history").mkdir(exist_ok=True)
+        (store / "history" / db).write_bytes(b"history " + db.encode())
+    root = tmp_path / "fresh_clone"                                    # no datasets/: it is git-ignored
+    root.mkdir()
+    monkeypatch.setattr(rc, "ROOT", root)
+    monkeypatch.setattr(rc, "require_same_head", lambda store: None)
+    commands = []
+    rc.stage_analyse(store, lambda cmd: commands.append(cmd) or 0)
+    for db, _ in rc.HISTORIES.values():
+        assert (root / "datasets" / db).read_bytes() == b"history " + db.encode()
+    assert sum("scripts/evaluate_forecasters.py" in cmd for cmd in commands) == len(rc.FORECASTS)
 
 
 def test_models_with_a_different_checksum_are_refused(tmp_path):

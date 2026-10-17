@@ -203,6 +203,19 @@ def require_same_head(store: Path) -> None:
         raise SystemExit(f"HEAD differs from the one recorded at setup ({recorded}); one campaign = one commit")
 
 
+def require_models(models_dir: Path | None = None) -> None:
+    """The pre-registered model files must be in place before any stage that runs them. A fresh runtime
+    (e.g. after Colab's 12-hour limit) has none: without this check every remaining day would fail twice
+    and be recorded as FAILED for good."""
+    models_dir = models_dir or ROOT / "models" / "prediction"
+    for model_id, files in MODELS.items():
+        for name, digest in files.items():
+            path = models_dir / model_id / name
+            if not path.is_file() or sha256(path) != digest:
+                raise SystemExit(f"{path} is missing or not the pre-registered file: run the setup stage again "
+                                 "(a fresh runtime has no models)")
+
+
 def new_folder(before: set[Path], parent: Path) -> Path:
     after = {p for p in parent.iterdir() if p.is_dir()} if parent.is_dir() else set()
     created = sorted(after - before)
@@ -259,6 +272,7 @@ def stage_setup(inputs: Path, store: Path) -> None:
 def stage_check(store: Path, workers: int, runner: Runner) -> None:
     """Environment check: re-run a test-week day and compare with the committed local / cloud results."""
     require_same_head(store)
+    require_models()
     out = store / "check"
     jobs = {"grid": evaluate_command("grid", CHECK_DAY, ("adaptive", "predictive"), "lstm_grid_v1", 101, workers),
             "single": evaluate_command("single", CHECK_DAY, ("adaptive",), "random_forest_v3", 101, workers)}
@@ -289,6 +303,7 @@ def stage_check(store: Path, workers: int, runner: Runner) -> None:
 
 def stage_pilot(store: Path, workers: int, runner: Runner) -> None:
     require_same_head(store)
+    require_models()
     out = store / "pilot"
     for network, model in (("single", "random_forest_v3"), ("grid", "lstm_grid_v1")):
         if not (out / network / "DONE.json").is_file():
@@ -317,6 +332,7 @@ def stage_history(store: Path, workers: int, runner: Runner) -> None:
 
 def stage_control(store: Path, workers: int, runner: Runner, sets: Sequence[str] | None = None) -> None:
     require_same_head(store)
+    require_models()
     for needed in ("check", "pilot"):
         if not (store / needed / "DONE.json").is_file():
             raise SystemExit(f"The {needed} stage must be done before any analysed run (preregistration §8)")
@@ -336,6 +352,7 @@ def stage_control(store: Path, workers: int, runner: Runner, sets: Sequence[str]
 
 def stage_analyse(store: Path, runner: Runner) -> None:
     require_same_head(store)
+    require_models()
     out = store / "analysis" / now()
     results = {}
     for s in CONTROL_SETS:
@@ -346,6 +363,7 @@ def stage_analyse(store: Path, runner: Runner) -> None:
         results[f"merge {s.name}"] = runner(merge_command(s, sources))
     for cmd in analysis_commands(out):
         results[" ".join(cmd[1:3])] = runner(cmd)
+    (ROOT / "datasets").mkdir(parents=True, exist_ok=True)   # git-ignored: absent on a fresh runtime
     for db, _ in HISTORIES.values():   # A5 reads the fresh histories copied back from the store
         if not (ROOT / "datasets" / db).is_file():
             shutil.copy2(store / "history" / db, ROOT / "datasets" / db)

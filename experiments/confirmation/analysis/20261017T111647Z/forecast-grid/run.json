@@ -1,0 +1,38 @@
+{
+  "generated_utc": "2026-10-17T11:29:32+00:00",
+  "git_head": "22c9c55dee0a486d79a58f60f1c462ecfe15ca90",
+  "database": "sqlite:////content/repo/datasets/traffic_grid_confirm.db",
+  "network": "grid",
+  "days": [
+    "2026-04-06",
+    "2026-04-07",
+    "2026-04-08",
+    "2026-04-09",
+    "2026-04-10",
+    "2026-04-11",
+    "2026-04-12",
+    "2026-04-13",
+    "2026-04-14",
+    "2026-04-15",
+    "2026-04-16",
+    "2026-04-17",
+    "2026-04-18",
+    "2026-04-19"
+  ],
+  "rows": 208320,
+  "candidates": {
+    "persistence": null,
+    "lstm_grid_v1": "9a316ff73c3c7b582802baa4c03e642d89361c4f1ceefbb1610ab4386dc8089b",
+    "lstm_grid_v1/fallback": "287e02bac261708ad49a0072779d3cdb3f5331ae29a884ef9301046ddfadfab7",
+    "random_forest_grid_v2": "fd68086bbc9cfac322b6978ffb268408b256120432b002aff26a1a552bc8634e",
+    "random_forest_grid_v2/fallback": "287e02bac261708ad49a0072779d3cdb3f5331ae29a884ef9301046ddfadfab7"
+  },
+  "expected_sha256": {
+    "lstm_grid_v1": "9a316ff73c3c7b582802baa4c03e642d89361c4f1ceefbb1610ab4386dc8089b",
+    "random_forest_grid_v2": "fd68086bbc9cfac322b6978ffb268408b256120432b002aff26a1a552bc8634e",
+    "lstm_grid_v1/fallback": "287e02bac261708ad49a0072779d3cdb3f5331ae29a884ef9301046ddfadfab7"
+  },
+  "primary_target": "y_arrivals_5",
+  "resamples": 10000,
+  "seed": 20261016
+}

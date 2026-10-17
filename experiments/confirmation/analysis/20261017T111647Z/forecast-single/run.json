@@ -1,0 +1,49 @@
+{
+  "generated_utc": "2026-10-17T11:29:11+00:00",
+  "git_head": "22c9c55dee0a486d79a58f60f1c462ecfe15ca90",
+  "database": "sqlite:////content/repo/datasets/traffic_confirm.db",
+  "network": "single",
+  "days": [
+    "2026-04-06",
+    "2026-04-07",
+    "2026-04-08",
+    "2026-04-09",
+    "2026-04-10",
+    "2026-04-11",
+    "2026-04-12",
+    "2026-04-13",
+    "2026-04-14",
+    "2026-04-15",
+    "2026-04-16",
+    "2026-04-17",
+    "2026-04-18",
+    "2026-04-19",
+    "2026-04-20",
+    "2026-04-21",
+    "2026-04-22",
+    "2026-04-23",
+    "2026-04-24",
+    "2026-04-25",
+    "2026-04-26",
+    "2026-04-27",
+    "2026-04-28",
+    "2026-04-29",
+    "2026-04-30",
+    "2026-05-01",
+    "2026-05-02",
+    "2026-05-03"
+  ],
+  "rows": 104160,
+  "candidates": {
+    "persistence": null,
+    "random_forest_v3": "8bd74cd485fa44bbfab1b1102c02d4054cd4e91f2202ad04889b505e16f36cfb",
+    "random_forest_v3/fallback": "f77f886096b16f7e515aed25f943f696df93ba6441a6419509ac424b1d91bd7e"
+  },
+  "expected_sha256": {
+    "random_forest_v3": "8bd74cd485fa44bbfab1b1102c02d4054cd4e91f2202ad04889b505e16f36cfb",
+    "random_forest_v3/fallback": "f77f886096b16f7e515aed25f943f696df93ba6441a6419509ac424b1d91bd7e"
+  },
+  "primary_target": "y_arrivals_5",
+  "resamples": 10000,
+  "seed": 20261016
+}

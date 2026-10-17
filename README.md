@@ -83,10 +83,14 @@ Milestone 2 adds:
 * **`PredictiveController`**: adaptive rules plus the forecast; weight tuned on validation days only.
 * **libsumo backend**: ~20× faster headless simulations with identical results.
 
-Results in short (synthetic test week): both sensing controllers beat both fixed-time plans
-clearly; prediction lowers the average wait by only ~2 % against reactive control, which is not
-statistically established (95 % paired interval −4.9 % … +0.6 % over 7 days), at a small cost in
-fairness. See [`docs/experiments.md`](docs/experiments.md) for all numbers and caveats,
+Results in short (synthetic SUMO demand):
+* both sensing controllers beat both fixed-time plans clearly (about 30–40 % lower wait);
+* in a pre-registered confirmation on 28 fresh days, prediction lowered the average wait against
+  reactive control by 2.9 % on the single intersection (95 % paired interval −4.4 % … −1.3 %);
+* it made no practical difference on the 2×2 grid, and made things worse under 1.5× demand;
+* on both networks it costs fairness: the worst-served direction waits 6–9 % longer.
+
+See [`docs/evidence.md`](docs/evidence.md) §8a. See [`docs/experiments.md`](docs/experiments.md) for all numbers and caveats,
 [`docs/ai.md`](docs/ai.md) for the data and models, and [`docs/architecture.md`](docs/architecture.md)
 for the design.
 
