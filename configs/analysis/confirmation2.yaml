@@ -1,0 +1,122 @@
+# Pre-registered analysis of the second confirmation (docs/preregistration2.md §4).
+# Frozen with docs/preregistration2.md: never edited after that commit; changes go under
+# "Deviations" there. Run, once the merged runs.csv files exist:
+#   python scripts/paired_stats.py --spec configs/analysis/confirmation2.yaml
+# The claim rule (Q1 and Q2 both pass) is applied by scripts/run_confirmation2.py analyse.
+# All data is SYNTHETIC / SIMULATED.
+
+settings:
+  confidence: 0.95
+  margin: 0.02
+  resamples: 10000
+  seed: 20261018
+
+comparisons:
+
+  # --- primary -------------------------------------------------------------------------------------
+
+  - id: Q1-single-surge-vs-adaptive-wait
+    title: "Q1 (primary). Single, 28 fresh days: surge vs adaptive, mean waiting time"
+    doc: docs/preregistration2.md §4
+    runs: experiments/confirmation2/single/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)@i1_surge"}
+    metrics: [avg_waiting_time]
+
+  - id: Q2-single-surge-vs-adaptive-worst-direction
+    title: "Q2 (primary). Single, 28 fresh days: surge vs adaptive, worst-direction mean wait"
+    doc: docs/preregistration2.md §4
+    runs: experiments/confirmation2/single/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)@i1_surge"}
+    metrics: [worst_direction_avg_wait]
+
+  # --- secondary -----------------------------------------------------------------------------------
+
+  - id: Q3-single-surge-vs-confirmed
+    title: "Q3 (secondary). Single, 28 fresh days: surge vs the confirmation-1 controller"
+    doc: docs/preregistration2.md §4
+    runs: experiments/confirmation2/single/runs.csv
+    pair_by: [day]
+    baseline: {controller: "predictive(w=0.25,h=5)@baseline"}
+    candidate: {controller: "predictive(w=0.25,h=5)@i1_surge"}
+    metrics: [avg_waiting_time, worst_direction_avg_wait]
+
+  - id: R-single-confirmed-vs-adaptive
+    title: "R (secondary, replication of confirmation 1). Single, 28 fresh days: 0.25@baseline vs adaptive"
+    doc: docs/preregistration2.md §4
+    runs: experiments/confirmation2/single/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)@baseline"}
+    metrics: [avg_waiting_time, worst_direction_avg_wait]
+
+  - id: S-single-demand-1.50-surge-vs-adaptive
+    title: "S (secondary). Single, demand x1.5, 14 fresh days: surge vs adaptive"
+    doc: docs/preregistration2.md §4
+    runs: experiments/confirmation2/single-scale-1.50/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)@i1_surge"}
+    metrics: [avg_waiting_time, worst_direction_avg_wait, max_waiting_time, teleports]
+
+  - id: S-single-demand-1.50-surge-vs-confirmed
+    title: "S (secondary). Single, demand x1.5, 14 fresh days: surge vs 0.25@baseline"
+    doc: docs/preregistration2.md §4
+    runs: experiments/confirmation2/single-scale-1.50/runs.csv
+    pair_by: [day]
+    baseline: {controller: "predictive(w=0.25,h=5)@baseline"}
+    candidate: {controller: "predictive(w=0.25,h=5)@i1_surge"}
+    metrics: [avg_waiting_time, worst_direction_avg_wait]
+
+  # --- exploratory ---------------------------------------------------------------------------------
+
+  - id: X-grid-surge-vs-adaptive
+    title: "Exploratory. Grid, 7 fresh days: surge vs adaptive"
+    doc: docs/preregistration2.md §4
+    runs: experiments/confirmation2/grid/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)@i1_surge"}
+    metrics: [avg_waiting_time, worst_direction_avg_wait]
+
+  - id: X-grid-surge-vs-confirmed
+    title: "Exploratory. Grid, 7 fresh days: surge vs 0.25@baseline"
+    doc: docs/preregistration2.md §4
+    runs: experiments/confirmation2/grid/runs.csv
+    pair_by: [day]
+    baseline: {controller: "predictive(w=0.25,h=5)@baseline"}
+    candidate: {controller: "predictive(w=0.25,h=5)@i1_surge"}
+    metrics: [avg_waiting_time, worst_direction_avg_wait]
+
+  - id: X-grid-confirmed-vs-adaptive
+    title: "Exploratory. Grid, 7 fresh days: 0.25@baseline vs adaptive"
+    doc: docs/preregistration2.md §4
+    runs: experiments/confirmation2/grid/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)@baseline"}
+    metrics: [avg_waiting_time, worst_direction_avg_wait]
+
+  - id: X-single-surge-vs-adaptive-metrics
+    title: "Exploratory. Single, 28 fresh days: surge vs adaptive, further metrics"
+    doc: docs/preregistration2.md §4
+    runs: experiments/confirmation2/single/runs.csv
+    pair_by: [day]
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)@i1_surge"}
+    metrics: [avg_travel_time, avg_queue_length, max_queue_length, fairness_jain_wait,
+              am_peak_avg_waiting_time, pm_peak_avg_waiting_time, incident_avg_waiting_time, p95_waiting_time,
+              max_waiting_time, teleports, colliding_vehicles, emergency_stops]
+
+  - id: X-single-surge-vs-adaptive-by-day-type
+    title: "Exploratory. Single, 28 fresh days: surge vs adaptive per day type"
+    doc: docs/preregistration2.md §4
+    runs: experiments/confirmation2/single/runs.csv
+    pair_by: [day]
+    expand: day_type
+    baseline: {controller: adaptive}
+    candidate: {controller: "predictive(w=0.25,h=5)@i1_surge"}
+    metrics: [avg_waiting_time, worst_direction_avg_wait]
