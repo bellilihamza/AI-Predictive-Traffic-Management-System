@@ -414,6 +414,10 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 
 ## M. Files created / modified recently
 
+* Second confirmation set-up (2026-10-18): `docs/preregistration2.md` and `configs/analysis/confirmation2.yaml`
+  (frozen at `c3e1976`), `scripts/run_confirmation2.py`, `notebooks/confirmation2_colab.ipynb`,
+  `tests/unit/test_run_confirmation2.py` (new). Surge vs adaptive on 28 fresh single days (Q1 wait, Q2 worst
+  direction, both must pass), ×1.5 and grid as secondary / exploratory.
 * I4 tuning results (2026-10-18; Colab, code `d491cd9`):
   * `experiments/tuning/` (new): selections, per-day runs, training records, manifests; no models.
     Recomputed locally: identical;
