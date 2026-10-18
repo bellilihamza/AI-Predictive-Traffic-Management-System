@@ -175,7 +175,7 @@ def stage_setup(inputs: Path, store: Path) -> None:
     if subprocess.run(["git", "merge-base", "--is-ancestor", PREREG2_COMMIT, "HEAD"], cwd=ROOT).returncode != 0:
         raise SystemExit(f"HEAD does not contain the pre-registration commit {PREREG2_COMMIT}")
     rc.copy_models(inputs / "models", ROOT / "models" / "prediction")
-    rc.write_json(store / "setup.json", rc.manifest(store, "setup"))
+    rc.write_json(store / "setup.json", rc.manifest(store, "setup", prereg_commit=PREREG2_COMMIT))
     print(f"setup done at {rc.git('rev-parse', 'HEAD')}")
 
 
@@ -187,7 +187,7 @@ def stage_check(store: Path, workers: int, runner: Runner) -> None:
         raise SystemExit("environment check failed to run")
     report = check_report(pd.read_csv(out / "eval" / "runs.csv"), pd.read_csv(ROOT / CHECK_REFERENCE))
     rc.write_json(out / "REPORT.json", {**report, "utc": rc.now()})
-    rc.manifest(store, "check", report)
+    rc.manifest(store, "check", report, prereg_commit=PREREG2_COMMIT)
     print(json.dumps(report, indent=2))
     if not report["passed"]:
         raise SystemExit("environment check: confirmation 1 not reproduced; stop and record it under Deviations")
@@ -209,7 +209,7 @@ def stage_control(store: Path, workers: int, runner: Runner, sets: Sequence[str]
             continue
         ok = rc.run_day(cmd, store_day, runner)
         done, failed = done + ok, failed + (not ok)
-        rc.manifest(store, f"control-{s.name}-{day}")
+        rc.manifest(store, f"control-{s.name}-{day}", prereg_commit=PREREG2_COMMIT)
     print(f"control: {done} days run, {failed} failed, {skipped} already finished")
 
 
@@ -233,7 +233,8 @@ def stage_analyse(store: Path, runner: Runner) -> None:
         for name in ("runs.csv", "manifest.json"):
             if (merged / name).is_file():
                 shutil.copy2(merged / name, out / "confirmation2" / s.name / name)
-    rc.manifest(store, "analyse", {"exit_status": results, "output": str(out), "claim": v["claim"]})
+    rc.manifest(store, "analyse", {"exit_status": results, "output": str(out), "claim": v["claim"]},
+                prereg_commit=PREREG2_COMMIT)
     print(json.dumps(results, indent=2))
     print(verdicts_markdown(v))
 

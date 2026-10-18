@@ -201,3 +201,10 @@ def test_notebook_only_calls_the_runner_stages():
                                                             "select-single", "sweep-grid", "select-grid"]
     for forbidden in ("rm -rf", "git push", "git commit", "--force", "--split test"):
         assert forbidden not in code
+
+
+def test_tuning_manifests_name_no_preregistration(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(rc, "manifest", lambda *a, **k: seen.append(k) or {})
+    rt.manifest(tmp_path, "select-single", {"selected": "x"})
+    assert seen == [{"prereg_commit": None}]                                    # the tuning was planned, not pre-registered

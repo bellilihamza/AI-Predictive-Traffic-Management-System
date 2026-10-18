@@ -170,7 +170,8 @@ def write_json(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
 
 
-def manifest(store: Path, stage: str, extra: dict | None = None) -> dict:
+def manifest(store: Path, stage: str, extra: dict | None = None,
+             prereg_commit: str | None = PREREG_COMMIT) -> dict:
     def version(module: str) -> str | None:
         try:
             return __import__(module).__version__
@@ -181,7 +182,7 @@ def manifest(store: Path, stage: str, extra: dict | None = None) -> dict:
                            "print(subprocess.run([find_binary('sumo'), '--version'], capture_output=True, "
                            "text=True).stdout.splitlines()[0])"], cwd=ROOT, capture_output=True, text=True)
     data = {
-        "stage": stage, "utc": now(), "git_head": git("rev-parse", "HEAD"), "prereg_commit": PREREG_COMMIT,
+        "stage": stage, "utc": now(), "git_head": git("rev-parse", "HEAD"), "prereg_commit": prereg_commit,
         "python": sys.version.split()[0], "platform": platform.platform(), "cpus": os.cpu_count(),
         "sumo": sumo.stdout.strip() or sumo.stderr.strip()[-200:],
         "versions": {m: version(m) for m in ("numpy", "pandas", "sklearn", "scipy", "torch", "libsumo")},

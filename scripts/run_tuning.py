@@ -67,6 +67,10 @@ LIGHT_FILES = ("runs.csv", "summary.md", "config.json")
 Runner = rc.Runner
 
 
+def manifest(store: Path, stage: str, extra: dict | None = None) -> dict:
+    return rc.manifest(store, stage, extra, prereg_commit=None)    # the tuning was planned, not pre-registered
+
+
 # --- commands ----------------------------------------------------------------------------------------
 
 def database_url(network: str) -> str:
@@ -174,7 +178,7 @@ def sweep_days(store: Path, network: str) -> pd.DataFrame:
 def stage_setup(store: Path) -> None:
     if rc.git("status", "--porcelain", "--untracked-files=no"):
         raise SystemExit("The checkout has uncommitted changes to tracked files; run from a clean commit")
-    rc.write_json(store / "setup.json", rc.manifest(store, "setup"))
+    rc.write_json(store / "setup.json", manifest(store, "setup"))
     print(f"setup done at {rc.git('rev-parse', 'HEAD')}")
 
 
@@ -186,8 +190,8 @@ def stage_history(store: Path, workers: int, runner: Runner) -> None:
             continue
         if runner(history_command(network, workers)) != 0:
             raise SystemExit(f"history generation failed for {network} (finished days are kept: re-run to resume)")
-    rc.manifest(store, "history", {"databases": {n: (DATASETS / DATABASES[n]).stat().st_size
-                                                 for n in NETWORKS if (DATASETS / DATABASES[n]).is_file()}})
+    manifest(store, "history", {"databases": {n: (DATASETS / DATABASES[n]).stat().st_size
+                                              for n in NETWORKS if (DATASETS / DATABASES[n]).is_file()}})
 
 
 def stage_train(store: Path, runner: Runner) -> None:
@@ -210,7 +214,7 @@ def stage_train(store: Path, runner: Runner) -> None:
         rc.write_json(store / "train" / f"{network}.json", {
             "model_id": folder.name, "files": files, "fitted_on": meta["fitted_on"],
             "data_window": meta["data_window"], "selected_by": meta.get("selected_by"), "utc": rc.now()})
-    rc.manifest(store, "train", {n: trained(store, n)["model_id"] for n in NETWORKS})
+    manifest(store, "train", {n: trained(store, n)["model_id"] for n in NETWORKS})
 
 
 def stage_sweep(store: Path, network: str, workers: int, runner: Runner) -> None:
@@ -233,7 +237,7 @@ def stage_sweep(store: Path, network: str, workers: int, runner: Runner) -> None
             continue
         ok = run_light_day(sweep_command(network, day, model, workers, configs), store_day, runner)
         done, failed = done + ok, failed + (not ok)
-        rc.manifest(store, f"sweep-{network}-{day}")
+        manifest(store, f"sweep-{network}-{day}")
     print(f"sweep-{network}: {done} days run, {failed} failed, {skipped} already finished")
 
 
@@ -247,7 +251,7 @@ def stage_select(store: Path, network: str) -> dict:
     rc.write_json(_selection_path(store, network), result)
     text = tuning.to_markdown(result, f"I4 selection, {network} (validation week)")
     (store / f"select-{network}.md").write_text(text, encoding="utf-8")
-    rc.manifest(store, f"select-{network}", {"selected": result["selected"]})
+    manifest(store, f"select-{network}", {"selected": result["selected"]})
     print(text)
     return result
 

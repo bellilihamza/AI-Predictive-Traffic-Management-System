@@ -181,3 +181,11 @@ def test_notebook_only_calls_the_runner_stages():
         assert forbidden not in code
     text = "".join("".join(c["source"]) for c in nb["cells"])
     assert rc.PREREG_COMMIT[:7] in text and "repo.bundle" in text
+
+
+def test_manifest_records_the_given_preregistration(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc.subprocess, "run", lambda args, **k: subprocess.CompletedProcess(args, 0, "x", ""))
+    assert rc.manifest(tmp_path, "a")["prereg_commit"] == rc.PREREG_COMMIT          # confirmation 1 by default
+    assert rc.manifest(tmp_path, "b", prereg_commit="c3e1976")["prereg_commit"] == "c3e1976"
+    written = json.loads(next((tmp_path / "manifests").glob("b-*.json")).read_text(encoding="utf-8"))
+    assert written["prereg_commit"] == "c3e1976"

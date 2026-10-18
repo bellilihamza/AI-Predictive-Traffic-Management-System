@@ -200,3 +200,11 @@ def test_notebook_only_calls_the_runner_stages():
     for forbidden in ("rm -rf", "git push", "git commit", "--force"):
         assert forbidden not in code
     assert "update2.bundle" in code and "repo.bundle" in code
+
+
+def test_manifests_name_the_second_preregistration(store, tmp_path, monkeypatch):
+    commits = []
+    monkeypatch.setattr(rc, "manifest", lambda *a, **k: commits.append(k.get("prereg_commit")) or {})
+    rc.write_json(store / "check" / "REPORT.json", {"passed": True})
+    c2.stage_control(store, 2, fake_runner(tmp_path)[0], sets=["grid"])
+    assert commits == [c2.PREREG2_COMMIT] * len(c2.GRID_DAYS)                 # not confirmation 1's commit
