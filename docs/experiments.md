@@ -576,9 +576,10 @@ exception is RL in severe congestion (E): 269 s on average.
   percent in normal traffic are within seed-to-seed variation unless the better / worse counts in
   `summary.md` are one-sided (as in I).
 
-## 7. Predictive controller variants I1–I3 (implemented, not yet evaluated)
+## 7. Predictive controller variants I1–I3
 
-**No results exist for these variants. None is claimed to improve on the baseline.**
+**Tuned on the validation week (7.2) and confirmed on fresh days (7.3): none is claimed to improve on
+adaptive control.**
 
 **Why** (sections 3.1, 3.3, 5.2–5.5):
 * the original term adds the predicted arrival *level* to both phase groups;
@@ -662,7 +663,8 @@ Files: `experiments/tuning/`:
 
 Both selections were recomputed locally from the day files: identical. Validation week only; forecasters
 fitted on the training weeks only (`fitted_on: train`). The run was interrupted twice; finished days were
-kept and none was re-run.
+kept and none was re-run. The manifests' `prereg_commit` field (`80a571bc…`) is a wrong label. The tuning
+was planned, not pre-registered (`docs/preregistration2.md`, Deviations, item 4).
 
 **Stage A, single** (vs adaptive: mean wait 7.643 s, worst direction 9.099 s; 7 days):
 
@@ -699,6 +701,32 @@ All 24 configurations are listed in `experiments/tuning/select-single.md`.
 * grid: no wait gain.
 
 The second confirmation (`docs/preregistration2.md`) tests it on new days.
+
+### 7.3 Second confirmation on fresh days (Colab, 2026-10-18, code `07e4594`)
+
+Pre-registered in `docs/preregistration2.md` (frozen at `c3e1976`). Full tables in `docs/evidence.md` §8b;
+files in `experiments/confirmation2/`. It used 28 new single days, 14 at ×1.5 demand and 7 grid days:
+49 of 49 day-runs, 0 failed.
+
+| Comparison (single, 28 days) | Mean wait | Worst direction |
+|---|---|---|
+| **surge vs adaptive (Q1, Q2)** | **−0.0 %**, CI −2.2 … +2.1 | **+0.5 %**, CI −2.8 … +3.7 |
+| surge vs `0.25@baseline` | +3.8 %, CI +1.8 … +5.7 | −2.2 %, CI −4.4 … −0.1 |
+| `0.25@baseline` vs adaptive | −3.7 %, CI −5.3 … −2.0 | +2.8 %, CI −1.3 … +6.8 |
+
+**Result: the surge variant is not confirmed.**
+* Q1 needed the wait interval below 0, and it is centred on 0.
+* The −2.1 % it showed on the validation week is most likely a selection effect: the best of 24 settings on 7
+  days.
+* Surge behaves like adaptive control on every set: single, ×1.5 and grid.
+* Against the confirmed controller it trades the mean-wait gain for a smaller worst-direction cost
+  (grid: −11.3 %).
+* The confirmed controller (`0.25@baseline`) repeated its gain on the new days (−3.7 %).
+* Its worst-direction cost:
+  * single: +2.8 %, with an interval that includes 0;
+  * grid: +12.4 %, which replicates.
+
+Keeping the wait gain without the worst-direction cost remains open.
 
 ## Limitations
 

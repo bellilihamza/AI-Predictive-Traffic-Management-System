@@ -86,11 +86,15 @@ Milestone 2 adds:
 Results in short (synthetic SUMO demand):
 * both sensing controllers beat both fixed-time plans clearly (about 30–40 % lower wait);
 * in a pre-registered confirmation on 28 fresh days, prediction lowered the average wait against
-  reactive control by 2.9 % on the single intersection (95 % paired interval −4.4 % … −1.3 %);
+  reactive control by 2.9 % on the single intersection (95 % paired interval −4.4 % … −1.3 %), and by
+  3.7 % on a second set of 28 fresh days (−5.3 % … −2.0 %);
 * it made no practical difference on the 2×2 grid, and made things worse under 1.5× demand;
-* on both networks it costs fairness: the worst-served direction waits 6–9 % longer.
+* it costs fairness: the worst-served direction waits longer (6–9 % in the first confirmation; 12 % on
+  the grid in the second);
+* a tuned variant meant to remove that cost (`i1_surge`) was **not** confirmed: on fresh days it performed
+  like reactive control.
 
-See [`docs/evidence.md`](docs/evidence.md) §8a. See [`docs/experiments.md`](docs/experiments.md) for all numbers and caveats,
+See [`docs/evidence.md`](docs/evidence.md) §8a–8b. See [`docs/experiments.md`](docs/experiments.md) for all numbers and caveats,
 [`docs/ai.md`](docs/ai.md) for the data and models, and [`docs/architecture.md`](docs/architecture.md)
 for the design.
 

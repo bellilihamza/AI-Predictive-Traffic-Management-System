@@ -125,4 +125,34 @@ costing the worst-served direction, on fresh days, on the single intersection.
 
 ## Deviations
 
-None so far.
+Recorded on 2026-10-19, after the campaign. Code at `07e4594` throughout; results in
+`experiments/confirmation2/` and in `docs/evidence.md` section 8b. None of these changed a day, seed,
+model, metric or decision rule.
+
+1. **Two runtime stops.**
+   * The Colab runtime ended twice: after single 2026-05-28 (last write 05:10 UTC) and during grid
+     2026-05-13 (found 18:33 UTC). Each time the notebook was re-run from the top: mount, clone,
+     install, `setup` (same commit, same model checksums) and `check`, then `control`.
+   * Finished days were skipped. Grid 2026-05-13 had neither DONE nor FAILED, so it was run again from
+     the start with the same seeds.
+   * Result: 49 of 49 day-runs, 0 failed, each from one uninterrupted `evaluate_days.py` call. The
+     manifests hold 3 `setup` and 3 `check` records.
+2. **Environment.**
+   * Colab ran Python 3.13.16 with SUMO and libsumo 1.28.0.
+   * The environment check reproduced confirmation 1 to every digit (0.0 % for adaptive and
+     `0.25@baseline`) each of the three times it ran.
+3. **Run time.** Section 6 estimated about 5 / 6 / 45 min per day. Single took about 7 min, ×1.5 about
+   11–14 min and grid about 42–47 min.
+4. **Wrong label in the manifests.**
+   * Every manifest of this campaign records `prereg_commit: 80a571bc…`, the commit of the *first*
+     pre-registration. The shared `manifest()` of `scripts/run_confirmation.py` always wrote its own
+     constant.
+   * What ran is unaffected. Every manifest records `git_head` `07e4594`, and `setup` refused to start
+     unless that commit contains this plan (`c3e1976`).
+   * Fixed after the campaign: `manifest()` takes the commit as an argument. `run_confirmation2.py`
+     passes `c3e1976`, and `run_tuning.py` passes none, because the tuning was planned, not
+     pre-registered. Its committed manifests in `experiments/tuning/` carry the same wrong label.
+5. **Independent check.** `python scripts/paired_stats.py --spec configs/analysis/confirmation2.yaml`, run
+   locally on the merged `runs.csv` files, reproduces the Colab table exactly (38 comparisons, largest
+   difference 9 × 10⁻¹⁶). The same verdicts follow: Q1 and Q2 do not pass, so the claim is not
+   confirmed.

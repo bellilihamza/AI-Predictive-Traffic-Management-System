@@ -1,0 +1,23 @@
+{
+  "Q1": {
+    "comparison": "Q1-single-surge-vs-adaptive-wait",
+    "metric": "avg_waiting_time",
+    "n": 28,
+    "relative_pct": -0.0300179183790999,
+    "ci_low_pct": -2.1590758329074125,
+    "ci_high_pct": 2.0990399961492123,
+    "verdict": "inconclusive",
+    "passes": false
+  },
+  "Q2": {
+    "comparison": "Q2-single-surge-vs-adaptive-worst-direction",
+    "metric": "worst_direction_avg_wait",
+    "n": 28,
+    "relative_pct": 0.4550131557125363,
+    "ci_low_pct": -2.8313606259609108,
+    "ci_high_pct": 3.741386937385984,
+    "verdict": "inconclusive",
+    "passes": false
+  },
+  "claim": false
+}

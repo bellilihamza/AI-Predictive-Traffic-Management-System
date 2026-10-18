@@ -414,6 +414,15 @@ ae659a2 Vision: AIC21 Track 1 inputs (inline movement polylines, CSV ground trut
 
 ## M. Files created / modified recently
 
+* Second confirmation results (2026-10-18/19; Colab, code `07e4594`):
+  * `experiments/confirmation2/` (new): merged `runs.csv` per set, `analysis/20261018T221332Z/` (`verdicts.md`,
+    `paired/`, `safety/`), manifests. 49 of 49 day-runs, 0 failed; paired table reproduced locally (9 × 10⁻¹⁶);
+  * **claim not confirmed**: surge vs adaptive Q1 −0.0 % (CI −2.2 … +2.1), Q2 +0.5 % (CI −2.8 … +3.7);
+  * the confirmed controller `0.25@baseline` repeated its gain (R: −3.7 %, CI −5.3 … −2.0); its
+    worst-direction cost stays (single +2.8 %, inconclusive; grid +12.4 %);
+  * `docs/evidence.md` §8b and §9, `docs/experiments.md` §7.3, README, `docs/preregistration2.md` Deviations;
+  * `scripts/run_confirmation.py` `manifest(prereg_commit=…)`: confirmation-2 manifests had recorded
+    confirmation 1's commit (label only); tuning now records none. Tests added.
 * Second confirmation set-up (2026-10-18): `docs/preregistration2.md` and `configs/analysis/confirmation2.yaml`
   (frozen at `c3e1976`), `scripts/run_confirmation2.py`, `notebooks/confirmation2_colab.ipynb`,
   `tests/unit/test_run_confirmation2.py` (new). Surge vs adaptive on 28 fresh single days (Q1 wait, Q2 worst

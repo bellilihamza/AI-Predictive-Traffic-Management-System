@@ -279,27 +279,89 @@ at least 3 % lower and the day-bootstrap interval below 0.
 | F3 | LSTM vs `random_forest_grid_v2` | −1.8 % | −2.3 … −1.4 % | not better |
 | F3 | every model vs persistence | −21 … −23 % | all below 0 | better |
 
+## 8b. Second pre-registered confirmation: the surge variant (2026-10-18)
+
+The plan in `docs/preregistration2.md` (frozen at `c3e1976`) was run once on Colab at `07e4594`:
+* 49 of 49 day-runs (28 single, 14 single ×1.5, 7 grid), 0 failed, on days never used before
+  (2026-05-11 … 06-07);
+* environment check (2026-04-06) equal to confirmation 1 to every digit, each of the three times it ran;
+* two runtime stops; deviations listed in the pre-registration.
+
+Files: `experiments/confirmation2/`:
+* merged `runs.csv` per set;
+* `analysis/20261018T221332Z/` with `verdicts.md`, `paired/`, `safety/`;
+* `manifests/`.
+
+The paired table was reproduced locally from the merged files (38 comparisons, largest difference
+9 × 10⁻¹⁶). Synthetic SUMO demand, as everywhere else.
+
+**Primary.** Surge = `predictive(w=0.25,h=5)@i1_surge`, the winner of the I4 tuning
+(`experiments/tuning/`). The claim needs both Q1 and Q2.
+
+| Id | Single, 28 days: surge vs adaptive | Δ | 95 % CI | Lower on | Verdict | Passes |
+|---|---|---:|---|---:|---|---|
+| **Q1** | mean waiting time | −0.0 % | −2.2 … +2.1 % | 15 | inconclusive | **no** |
+| **Q2** | worst-direction mean wait | +0.5 % | −2.8 … +3.7 % | 13 | inconclusive | **no** |
+
+**Claim not confirmed.** On fresh days the surge variant performs like adaptive control. The −2.1 % it
+showed on the validation week did not carry over.
+
+**Secondary and exploratory** (no adjustment for multiple comparisons). `@baseline` is the controller
+confirmed in section 8a.
+
+| Id | Set | Comparison | Mean wait | Worst-direction wait |
+|---|---|---|---|---|
+| Q3 | single | surge vs `@baseline` | +3.8 %, CI +1.8 … +5.7 (inferior) | −2.2 %, CI −4.4 … −0.1 (superior) |
+| **R** | single | `@baseline` vs adaptive | **−3.7 %**, CI −5.3 … −2.0 (superior) | +2.8 %, CI −1.3 … +6.8 (inconclusive) |
+| S | ×1.5 | surge vs adaptive | +0.4 %, CI −1.5 … +2.3 (inconclusive) | −0.8 %, CI −3.1 … +1.5 (inconclusive) |
+| S | ×1.5 | surge vs `@baseline` | −2.6 %, CI −5.0 … −0.3 (superior) | −3.4 %, CI −6.2 … −0.5 (superior) |
+| X | grid, 7 days | surge vs adaptive | +0.4 %, CI −0.9 … +1.7 (equivalent) | −0.2 %, CI −3.5 … +3.1 (inconclusive) |
+| X | grid, 7 days | `@baseline` vs adaptive | −0.1 %, CI −2.3 … +2.2 (inconclusive) | **+12.4 %**, CI +8.4 … +16.5 (inferior) |
+| X | grid, 7 days | surge vs `@baseline` | +0.5 %, CI −1.8 … +2.7 (inconclusive) | −11.3 %, CI −14.5 … −8.1 (superior) |
+
+* **R replicates P1** of section 8a on 28 new days: the confirmed controller lowers the mean wait
+  against adaptive control (−3.7 % here, −2.9 % there).
+* **The worst-direction cost:**
+  * single: +2.8 % here, with an interval that includes 0 (section 8a: +6.1 %);
+  * grid: +12.4 %, which replicates section 8a (+9.4 %).
+* **The surge variant** removes most of that cost and the mean-wait gain with it. On every set it stays
+  within a few percent of adaptive control.
+* **×1.5 demand:** mean wait 44.73 s for `@baseline` and 43.37 s for adaptive (+3.1 %; this comparison
+  was not planned, so no interval). It points the same way as S3 in section 8a.
+
+**Safety** (`safety/safety_audit.md`):
+* 147 of 147 runs have signal logs: 2.21 million signal changes, **0 violations**;
+* 75 signal states with 0 conflicting priority greens;
+* teleports, colliding vehicles and emergency stops are **0 in every run**.
+
 ## 9. What can and cannot be claimed today
 
 **Can be claimed** (synthetic SUMO demand):
 * sensing (adaptive) control beats fixed-time control, including a Webster plan, by about 30–40 %
   in average wait, on every test day; replicated on fresh days (−34 % single, −30 % grid, section 8a);
 * on the single intersection, forecast-assisted control lowers the mean wait against adaptive control
-  by about 3 % on fresh days (−2.9 %, CI −4.4 … −1.3 %, pre-registered P1);
+  by about 3 % on fresh days (−2.9 %, CI −4.4 … −1.3 %, pre-registered P1), and again on a second set of
+  28 fresh days (−3.7 %, CI −5.3 … −2.0 %, secondary R of section 8b);
 * on the 2×2 grid it makes no practical difference (within ±2 %, P2);
 * under 1.5× demand it is worse (+3.5 %);
-* on both networks it lengthens the worst-served direction's wait (+6 % / +9 %);
+* on both networks it lengthens the worst-served direction's wait (+6 % / +9 % in section 8a; on the
+  second set +2.8 % with an interval that includes 0 / +12.4 %);
+* the surge variant chosen by the I4 tuning does **not** improve on adaptive control on fresh days
+  (Q1 −0.0 %, CI −2.2 … +2.1 %; claim not confirmed, section 8b). It gives up the mean-wait gain for a
+  smaller worst-direction cost;
 * the random-forest and LSTM forecasters beat the historical averages stored with them on fresh days
   (−5.6 % / −3.5 % 5-minute arrival error);
 * emergency priority shortens emergency-vehicle travel times without changing anything when no
   emergency vehicle is present;
 * the safety layer enforces minimum / maximum green, yellow and all-red by construction. The 28
-  documented runs with signal logs and all 182 confirmation runs obeyed it without exception, with
-  0 teleports, collisions or emergency stops in the confirmation runs (sections 6a, 8a). The other
+  documented runs with signal logs and all 182 + 147 confirmation runs obeyed it without exception, with
+  0 teleports, collisions or emergency stops in the confirmation runs (sections 6a, 8a, 8b). The other
   581 documented runs cannot be checked from the existing files.
 
 **Must be stated as unresolved:**
 * whether prediction helps in congestion; under the stress demand it did not;
+* whether a forecast-assisted controller can keep the mean-wait gain without the worst-direction cost;
+  the surge variant removed both;
 * whether any ML forecaster beats the calendar average by more than a few percent (F2 passed the 3 %
   bar narrowly, F3 did not).
 
