@@ -1,0 +1,282 @@
+{
+  "reference": "adaptive",
+  "days": [
+    "2026-03-23",
+    "2026-03-24",
+    "2026-03-25",
+    "2026-03-26",
+    "2026-03-27",
+    "2026-03-28",
+    "2026-03-29"
+  ],
+  "reference_avg_waiting_time": 7.642812724077154,
+  "reference_worst_direction_avg_wait": 9.099432497511586,
+  "fairness_margin": 0.02,
+  "selected": "predictive(w=0.25,h=5)@i1_surge",
+  "table": [
+    {
+      "controller": "predictive(w=0.25,h=5)@i1_surge",
+      "variant": "i1_surge",
+      "family": "i1",
+      "weight": 0.25,
+      "avg_waiting_time": 7.485673074577211,
+      "wait_vs_reference_pct": -2.056044746522512,
+      "worst_direction_avg_wait": 8.823842557288144,
+      "fairness_vs_reference_pct": -3.0286497569909754,
+      "eligible": true
+    },
+    {
+      "controller": "predictive(w=1,h=5)@i1_surge",
+      "variant": "i1_surge",
+      "family": "i1",
+      "weight": 1.0,
+      "avg_waiting_time": 7.507888661463035,
+      "wait_vs_reference_pct": -1.7653718269069696,
+      "worst_direction_avg_wait": 8.886711848700873,
+      "fairness_vs_reference_pct": -2.337735335350699,
+      "eligible": true
+    },
+    {
+      "controller": "predictive(w=0.25,h=5)@i1_surge_900",
+      "variant": "i1_surge_900",
+      "family": "i1",
+      "weight": 0.25,
+      "avg_waiting_time": 7.539768605015714,
+      "wait_vs_reference_pct": -1.3482486459051812,
+      "worst_direction_avg_wait": 8.947321990440955,
+      "fairness_vs_reference_pct": -1.671648282595961,
+      "eligible": true
+    },
+    {
+      "controller": "predictive(w=1,h=5)@i1_surge_900",
+      "variant": "i1_surge_900",
+      "family": "i1",
+      "weight": 1.0,
+      "avg_waiting_time": 7.562927004452,
+      "wait_vs_reference_pct": -1.0452397894493703,
+      "worst_direction_avg_wait": 9.169469533097612,
+      "fairness_vs_reference_pct": 0.7696857535365975,
+      "eligible": true
+    },
+    {
+      "controller": "predictive(w=0.5,h=5)@i2_cap_025",
+      "variant": "i2_cap_025",
+      "family": "i2",
+      "weight": 0.5,
+      "avg_waiting_time": 7.580060020352753,
+      "wait_vs_reference_pct": -0.8210681851029911,
+      "worst_direction_avg_wait": 9.07940158162855,
+      "fairness_vs_reference_pct": -0.22013368293586355,
+      "eligible": true
+    },
+    {
+      "controller": "predictive(w=1,h=5)@i2_cap_025",
+      "variant": "i2_cap_025",
+      "family": "i2",
+      "weight": 1.0,
+      "avg_waiting_time": 7.600788182759361,
+      "wait_vs_reference_pct": -0.5498570072952735,
+      "worst_direction_avg_wait": 9.056665525979962,
+      "fairness_vs_reference_pct": -0.4699960304482609,
+      "eligible": true
+    },
+    {
+      "controller": "predictive(w=0.25,h=5)@i2_cap_025",
+      "variant": "i2_cap_025",
+      "family": "i2",
+      "weight": 0.25,
+      "avg_waiting_time": 7.628829363530092,
+      "wait_vs_reference_pct": -0.18296092095794192,
+      "worst_direction_avg_wait": 9.11582910129797,
+      "fairness_vs_reference_pct": 0.18019369659447726,
+      "eligible": true
+    },
+    {
+      "controller": "predictive(w=0.5,h=5)@i1_surge",
+      "variant": "i1_surge",
+      "family": "i1",
+      "weight": 0.5,
+      "avg_waiting_time": 7.6443377713324,
+      "wait_vs_reference_pct": 0.019954005289712917,
+      "worst_direction_avg_wait": 8.997000137542967,
+      "fairness_vs_reference_pct": -1.1257005312873214,
+      "eligible": true
+    },
+    {
+      "controller": "predictive(w=0.25,h=5)@i2_cap",
+      "variant": "i2_cap",
+      "family": "i2",
+      "weight": 0.25,
+      "avg_waiting_time": 7.711372376006197,
+      "wait_vs_reference_pct": 0.897047388235217,
+      "worst_direction_avg_wait": 9.261005482267484,
+      "fairness_vs_reference_pct": 1.7756380389665205,
+      "eligible": true
+    },
+    {
+      "controller": "predictive(w=0.25,h=5)@i3_guard_15",
+      "variant": "i3_guard_15",
+      "family": "i3",
+      "weight": 0.25,
+      "avg_waiting_time": 7.491075485574029,
+      "wait_vs_reference_pct": -1.985358584348229,
+      "worst_direction_avg_wait": 9.371337628050554,
+      "fairness_vs_reference_pct": 2.9881548174935713,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=0.25,h=5)@i3_guard",
+      "variant": "i3_guard",
+      "family": "i3",
+      "weight": 0.25,
+      "avg_waiting_time": 7.493172355056376,
+      "wait_vs_reference_pct": -1.9579227494266105,
+      "worst_direction_avg_wait": 9.504643575267767,
+      "fairness_vs_reference_pct": 4.453146697522015,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=0.5,h=5)@i3_guard_15",
+      "variant": "i3_guard_15",
+      "family": "i3",
+      "weight": 0.5,
+      "avg_waiting_time": 7.508998862997482,
+      "wait_vs_reference_pct": -1.7508457410989275,
+      "worst_direction_avg_wait": 10.32704479838188,
+      "fairness_vs_reference_pct": 13.491086407927178,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=0.25,h=5)@baseline",
+      "variant": "baseline",
+      "family": "baseline",
+      "weight": 0.25,
+      "avg_waiting_time": 7.6758541786066505,
+      "wait_vs_reference_pct": 0.4323206092098353,
+      "worst_direction_avg_wait": 9.905054076469767,
+      "fairness_vs_reference_pct": 8.853536516464011,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=1,h=5)@i2_cap",
+      "variant": "i2_cap",
+      "family": "i2",
+      "weight": 1.0,
+      "avg_waiting_time": 7.688908701010382,
+      "wait_vs_reference_pct": 0.6031284371002865,
+      "worst_direction_avg_wait": 9.299661146229866,
+      "fairness_vs_reference_pct": 2.2004520476748057,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=0.5,h=5)@i2_cap",
+      "variant": "i2_cap",
+      "family": "i2",
+      "weight": 0.5,
+      "avg_waiting_time": 7.734903255853848,
+      "wait_vs_reference_pct": 1.2049298484912763,
+      "worst_direction_avg_wait": 9.43329370158847,
+      "fairness_vs_reference_pct": 3.669033251998788,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=0.5,h=5)@i1_surge_900",
+      "variant": "i1_surge_900",
+      "family": "i1",
+      "weight": 0.5,
+      "avg_waiting_time": 7.771782499551192,
+      "wait_vs_reference_pct": 1.687464813415418,
+      "worst_direction_avg_wait": 9.386682022645202,
+      "fairness_vs_reference_pct": 3.1567850545863196,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=0.5,h=5)@i3_guard",
+      "variant": "i3_guard",
+      "family": "i3",
+      "weight": 0.5,
+      "avg_waiting_time": 7.8686954240508395,
+      "wait_vs_reference_pct": 2.9554917558307636,
+      "worst_direction_avg_wait": 11.224378098071673,
+      "fairness_vs_reference_pct": 23.352506885909573,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=0.25,h=5)@i2_waiting_only",
+      "variant": "i2_waiting_only",
+      "family": "i2",
+      "weight": 0.25,
+      "avg_waiting_time": 7.87571942123256,
+      "wait_vs_reference_pct": 3.0473950568182806,
+      "worst_direction_avg_wait": 9.469755324219218,
+      "fairness_vs_reference_pct": 4.069735412718356,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=0.5,h=5)@i2_waiting_only",
+      "variant": "i2_waiting_only",
+      "family": "i2",
+      "weight": 0.5,
+      "avg_waiting_time": 7.985006236343059,
+      "wait_vs_reference_pct": 4.477324312656417,
+      "worst_direction_avg_wait": 9.758016120166445,
+      "fairness_vs_reference_pct": 7.237634026462225,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=0.5,h=5)@baseline",
+      "variant": "baseline",
+      "family": "baseline",
+      "weight": 0.5,
+      "avg_waiting_time": 8.027214870468457,
+      "wait_vs_reference_pct": 5.029590024891251,
+      "worst_direction_avg_wait": 11.7405883765255,
+      "fairness_vs_reference_pct": 29.025501092910886,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=1,h=5)@i2_waiting_only",
+      "variant": "i2_waiting_only",
+      "family": "i2",
+      "weight": 1.0,
+      "avg_waiting_time": 8.315080865878874,
+      "wait_vs_reference_pct": 8.796082882992472,
+      "worst_direction_avg_wait": 10.462547427767642,
+      "fairness_vs_reference_pct": 14.980219157940077,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=1,h=5)@i3_guard_15",
+      "variant": "i3_guard_15",
+      "family": "i3",
+      "weight": 1.0,
+      "avg_waiting_time": 9.222959826551245,
+      "wait_vs_reference_pct": 20.674942060220225,
+      "worst_direction_avg_wait": 14.58128290001061,
+      "fairness_vs_reference_pct": 60.24387129634887,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=1,h=5)@i3_guard",
+      "variant": "i3_guard",
+      "family": "i3",
+      "weight": 1.0,
+      "avg_waiting_time": 9.93347883587756,
+      "wait_vs_reference_pct": 29.971506492421575,
+      "worst_direction_avg_wait": 16.801327213437997,
+      "fairness_vs_reference_pct": 84.64148415884883,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=1,h=5)@baseline",
+      "variant": "baseline",
+      "family": "baseline",
+      "weight": 1.0,
+      "avg_waiting_time": 10.61889798886898,
+      "wait_vs_reference_pct": 38.93965968073854,
+      "worst_direction_avg_wait": 18.857151743300328,
+      "fairness_vs_reference_pct": 107.2343714672006,
+      "eligible": false
+    }
+  ]
+}

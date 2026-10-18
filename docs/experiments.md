@@ -652,6 +652,54 @@ predictive run takes about 25 core-minutes.
 favours the winner by chance, so **no improvement is claimed from this stage**. The winner then goes into a
 second pre-registered confirmation on new days: winner vs adaptive, and winner vs the confirmed controller.
 
+### 7.2 Tuning result (Colab, 2026-10-17/18, code `d491cd9`)
+
+Files: `experiments/tuning/`:
+* `select-single.md` / `select-grid.md` (the full tables);
+* each day's `runs.csv`;
+* the training records (`train/*.json`, model sha256);
+* the manifests.
+
+Both selections were recomputed locally from the day files: identical. Validation week only; forecasters
+fitted on the training weeks only (`fitted_on: train`). The run was interrupted twice; finished days were
+kept and none was re-run.
+
+**Stage A, single** (vs adaptive: mean wait 7.643 s, worst direction 9.099 s; 7 days):
+
+| Configuration | Wait | Worst direction | Eligible |
+|---|---:|---:|---|
+| **`0.25@i1_surge` (selected)** | **−2.1 %** | **−3.0 %** | yes |
+| `1@i1_surge` | −1.8 % | −2.3 % | yes |
+| `0.25@i1_surge_900` | −1.3 % | −1.7 % | yes |
+| `0.25@i3_guard_15` | −2.0 % | +3.0 % | no |
+| `0.25@baseline` (the confirmed controller) | +0.4 % | +8.9 % | no |
+| `0.25@i2_waiting_only` | +3.0 % | +4.1 % | no |
+| `1@baseline` | +38.9 % | +107.2 % | no |
+
+All 24 configurations are listed in `experiments/tuning/select-single.md`.
+
+**Stage A observations:**
+* 9 of 24 configurations were eligible; the three best are all surge settings.
+* With an out-of-sample forecaster, the confirmed controller gains nothing on this week (+0.4 %). The
+  original in-sample tuning showed −3.7 % for it (section 3.1), which suggests that partly in-sample
+  forecasts flattered that tuning (`docs/evidence.md` §7, item 4).
+
+**Stage B, grid** (vs adaptive: 10.113 s, worst direction 11.293 s; 7 days):
+
+| Configuration | Wait | Worst direction | Eligible |
+|---|---:|---:|---|
+| `0.25@baseline` | −0.1 % | +10.0 % | no |
+| `0.25@i1_surge` | +0.4 % | +2.2 % | no (margin 2 %) |
+
+**Stage B result:** by the fixed rule, nothing is selected for the grid. Surge cuts the fairness cost from
++10 % to +2.2 % but does not lower the wait there.
+
+**Reading:** a candidate, not an established improvement:
+* single: `0.25@i1_surge` lowers the wait and removes the fairness cost;
+* grid: no wait gain.
+
+The second confirmation (`docs/preregistration2.md`) tests it on new days.
+
 ## Limitations
 
 * 3 seeds per scenario (sections 1–2), 7 days per split (sections 3–4), one training seed per RL policy. Paired confidence intervals and tests for every documented comparison: `docs/evidence.md` and `python scripts/paired_stats.py` (added 2026-10-16; smallest effect of practical interest ±2 %).

@@ -1,0 +1,30 @@
+{
+  "command": [
+    "/usr/bin/python3",
+    "scripts/evaluate_days.py",
+    "--split",
+    "val",
+    "--network",
+    "grid",
+    "--days",
+    "2026-03-27",
+    "--controllers",
+    "adaptive",
+    "predictive",
+    "--model",
+    "lstm_grid_v1",
+    "--demand-seed",
+    "2026",
+    "--sumo-seed",
+    "101",
+    "--workers",
+    "2",
+    "--configs",
+    "0.25@baseline",
+    "0.25@i1_surge"
+  ],
+  "folder": "20261018-002559-grid-val",
+  "seconds": 2477.0,
+  "attempt": 1,
+  "utc": "20261018T010712Z"
+}

@@ -1,0 +1,96 @@
+{
+  "split": "val",
+  "controllers": [
+    "adaptive",
+    "predictive"
+  ],
+  "weights": [
+    0.25,
+    0.5,
+    1.0
+  ],
+  "horizons": null,
+  "model": "random_forest_v2",
+  "compare_models": [],
+  "network": "single",
+  "days": [
+    "2026-03-27"
+  ],
+  "demand_seed": 2026,
+  "sumo_seed": 101,
+  "workers": 2,
+  "demand_scale": 1.0,
+  "variants": [
+    "baseline",
+    "i1_surge",
+    "i1_surge_900",
+    "i2_waiting_only",
+    "i2_cap",
+    "i2_cap_025",
+    "i3_guard",
+    "i3_guard_15"
+  ],
+  "variants_file": "/content/repo/configs/controllers/predictive_variants.yaml",
+  "configs": null,
+  "models": [
+    "random_forest_v2"
+  ],
+  "variant_options": {
+    "baseline": {
+      "anticipation": "level",
+      "surge_window_s": 300,
+      "apply_to": "both",
+      "cap_ratio": null,
+      "anticipation_max_wait_s": null
+    },
+    "i1_surge": {
+      "anticipation": "surge",
+      "surge_window_s": 300,
+      "apply_to": "both",
+      "cap_ratio": null,
+      "anticipation_max_wait_s": null
+    },
+    "i1_surge_900": {
+      "anticipation": "surge",
+      "surge_window_s": 900,
+      "apply_to": "both",
+      "cap_ratio": null,
+      "anticipation_max_wait_s": null
+    },
+    "i2_waiting_only": {
+      "anticipation": "level",
+      "surge_window_s": 300,
+      "apply_to": "waiting",
+      "cap_ratio": null,
+      "anticipation_max_wait_s": null
+    },
+    "i2_cap": {
+      "anticipation": "level",
+      "surge_window_s": 300,
+      "apply_to": "both",
+      "cap_ratio": 0.5,
+      "anticipation_max_wait_s": null
+    },
+    "i2_cap_025": {
+      "anticipation": "level",
+      "surge_window_s": 300,
+      "apply_to": "both",
+      "cap_ratio": 0.25,
+      "anticipation_max_wait_s": null
+    },
+    "i3_guard": {
+      "anticipation": "level",
+      "surge_window_s": 300,
+      "apply_to": "both",
+      "cap_ratio": null,
+      "anticipation_max_wait_s": 30
+    },
+    "i3_guard_15": {
+      "anticipation": "level",
+      "surge_window_s": 300,
+      "apply_to": "both",
+      "cap_ratio": null,
+      "anticipation_max_wait_s": 15
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "reference": "adaptive",
+  "days": [
+    "2026-03-23",
+    "2026-03-24",
+    "2026-03-25",
+    "2026-03-26",
+    "2026-03-27",
+    "2026-03-28",
+    "2026-03-29"
+  ],
+  "reference_avg_waiting_time": 10.112972836528508,
+  "reference_worst_direction_avg_wait": 11.293248303446347,
+  "fairness_margin": 0.02,
+  "selected": null,
+  "table": [
+    {
+      "controller": "predictive(w=0.25,h=5)@baseline",
+      "variant": "baseline",
+      "family": "baseline",
+      "weight": 0.25,
+      "avg_waiting_time": 10.100507518479448,
+      "wait_vs_reference_pct": -0.12326066974128747,
+      "worst_direction_avg_wait": 12.419061497657186,
+      "fairness_vs_reference_pct": 9.968904994918738,
+      "eligible": false
+    },
+    {
+      "controller": "predictive(w=0.25,h=5)@i1_surge",
+      "variant": "i1_surge",
+      "family": "i1",
+      "weight": 0.25,
+      "avg_waiting_time": 10.157664047472023,
+      "wait_vs_reference_pct": 0.4419196181570717,
+      "worst_direction_avg_wait": 11.54472449982723,
+      "fairness_vs_reference_pct": 2.226783557961265,
+      "eligible": false
+    }
+  ]
+}
